@@ -6,6 +6,7 @@
 // bigger); trail:<c1>,<c2> (a trail's flag and runner in its colours).
 
 import * as THREE from 'three';
+import { renderIcon } from './iconRenderer.js';
 import { buildBat, buildTrap } from '../game/entities/Weapons.js';
 import { buildBlockEgg } from '../game/entities/PlazaShops.js';
 import { makeEggMesh } from '../game/entities/EggSpawner.js';
@@ -13,13 +14,9 @@ import { ZONE_EGGS } from '../shared/gameData.js';
 
 const SIZE = 256;
 const cache = new Map();
-let renderer = null, scene = null, camera = null;
+let scene = null, camera = null; // drawn with the shared icon renderer (iconRenderer.js)
 
 function setup() {
-  renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
-  renderer.setSize(SIZE, SIZE);
-  renderer.setPixelRatio(1);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
   scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight('#ffffff', '#6a6a88', 2.1));
   const key = new THREE.DirectionalLight('#ffffff', 2.2);
@@ -352,7 +349,7 @@ function build(name) {
 export function icon3d(name) {
   if (cache.has(name)) return cache.get(name);
   if (typeof document === 'undefined') return '';
-  if (!renderer) setup();
+  if (!scene) setup();
   const obj = build(name);
   const voxel = name.startsWith('bat') || name.startsWith('goldbat') || name === 'trap' || name === 'kingegg' || name.startsWith('eggkind');
   if (!voxel) outline(obj);
@@ -364,9 +361,9 @@ export function icon3d(name) {
   const r = Math.max(s.x, s.y, s.z) * 0.56;
   camera.position.set(c.x + r * 0.25, c.y + r * 0.8, c.z + r * 3.4);
   camera.lookAt(c);
-  renderer.render(scene, camera);
-  const url = renderer.domElement.toDataURL('image/png');
+  const url = renderIcon(scene, camera, SIZE);
   scene.remove(obj);
+  if (!url) return ''; // nothing came out (the browser dropped the context): drawn again next time
   cache.set(name, url);
   return url;
 }

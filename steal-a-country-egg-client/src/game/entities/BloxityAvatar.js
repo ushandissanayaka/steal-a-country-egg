@@ -1,6 +1,13 @@
 // The Bloxity base character (static.bloxity.io/avatars/player.glb) with the player's
 // equipped cosmetics, body proportions, procedural Roblox-style animations and Boxity emotes.
 // Placement rules follow docs.bloxity.io ("Avatar / cosmetics").
+// How a look is drawn, best first:
+//   1. the platform character kit (Legion.SDK.character.dress) when Bloxity has it on for the game: it
+//      draws the whole look from the outfit key (every slot, including ones Bloxity adds later);
+//   2. a custom uploaded character (characterId): its own GLB instead of player.glb, with the head and
+//      torso items fitted to it (no skin, body parts or proportions);
+//   3. by hand: skin texture (pants, shirt, face, makeup), the six body parts, proportions, hat, back
+//      and every slot from getAccessorySlots().
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -9,6 +16,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { WORLD } from '../../shared/gameData.js';
 import { applyEmote, getEmote } from '../../bloxity/emotes.js';
 import { boxityEnv } from '../../bloxity/boxityEnv.js';
+import { bloxity } from '../../bloxity/bloxity.js';
 
 const cdn = () => `${boxityEnv().staticUrl}/avatars`;
 const skinApi = () => `${boxityEnv().apiUrl}/v1/avatar/skin-texture`;
@@ -25,15 +33,18 @@ const PART_SLOT = {
   leg_R: { key: 'legRId', dir: 'legs', suffix: '_R' },
   torso: { key: 'torsoId', dir: 'torso', suffix: '' },
 };
-const ACCESSORIES = {
-  neckId: { slot: 'neck', bone: 'Spine2', origin: [0, 4.8, 0] },
-  chestId: { slot: 'chest', bone: 'Spine2', origin: [0, 3.6, 0] },
-  waistId: { slot: 'waist', bone: 'Spine1', origin: [0, 2.4, 0] },
-};
-const PAIRS = {
-  handId: { slot: 'hand', left: 'ArmL2_leaf', right: 'ArmR2_leaf' },
-  shoesId: { slot: 'shoes', left: 'LegL2_leaf', right: 'LegR2_leaf' },
-};
+// Used only when the SDK is missing; otherwise the slots come from Legion.SDK.avatar.getAccessorySlots().
+const FALLBACK_SLOTS = [
+  { type: 'hair', field: 'hairId', bone: 'Neck1', origin: [0, 5.6, 0], inheritScale: true, dir: 'hats' },
+  { type: 'mask', field: 'maskId', bone: 'Neck1', origin: [0, 5.6, 0], inheritScale: true, dir: 'hats' },
+  { type: 'neck', field: 'neckId', bone: 'Spine2', origin: [0, 4.8, 0], inheritScale: true, dir: 'neck' },
+  { type: 'chest', field: 'chestId', bone: 'Spine2', origin: [0, 3.6, 0], inheritScale: true, dir: 'chest' },
+  { type: 'waist', field: 'waistId', bone: 'Spine1', origin: [0, 2.4, 0], inheritScale: true, dir: 'waist' },
+  { type: 'hand', field: 'handId', bone: 'ArmL2_leaf', mirrorBone: 'ArmR2_leaf', origin: [0, 0, 0], inheritScale: false, dir: 'hand' },
+  { type: 'shoes', field: 'shoesId', bone: 'LegL2_leaf', mirrorBone: 'LegR2_leaf', origin: [0, 0, 0], inheritScale: false, dir: 'shoes' },
+];
+const TORSO_BONES = new Set(['Spine1', 'Spine2']);
+const CHARACTER_FIT_BONES = new Set(['Neck1', 'Spine1', 'Spine2']); // items fitted to a custom character
 const ABOVE_SPINE = new Set(['Spine2', 'ArmL_Offset', 'ArmL1', 'ArmL2', 'ArmR_Offset', 'ArmR1', 'ArmR2', 'Neck_Offset', 'Neck1']);
 
 export const isEq = (id) => id !== undefined && id !== null && id !== '' && id !== '-1' && id !== 'undefined' && id !== -1;
@@ -44,6 +55,7 @@ export function skinUrlFor(eq = {}) {
   if (isEq(eq.pantsId)) segs += `_pn${eq.pantsId}`;
   if (isEq(eq.shirtId)) segs += `_sh${eq.shirtId}`;
   if (isEq(eq.faceId)) segs += `_fc${eq.faceId}`;
+  if (isEq(eq.makeupId)) segs += `_mu${eq.makeupId}`;
   return segs ? `${skinApi()}/s${skin}${segs}.png` : `${cdn()}/skins/${skin}.png`;
 }
 
@@ -51,6 +63,11 @@ let basePromise = null;
 function loadBase() {
   if (!basePromise) basePromise = new GLTFLoader().loadAsync(`${cdn()}/player.glb`);
   return basePromise;
+}
+const charCache = new Map();
+function loadCharacterGlb(url) {
+  if (!charCache.has(url)) charCache.set(url, new GLTFLoader().loadAsync(url));
+  return charCache.get(url);
 }
 export function preloadAvatar() {
   return loadBase().catch(() => null);
@@ -96,7 +113,7 @@ const TOOL_DROP_SPEED = 40;     // into the striking pose (fast, the swing is sh
 const TOOL_RAISE_SPEED = 8;     // back up after it
 
 export class BloxityAvatar {
-  constructor({ equipped = {}, proportions = {}, skinUrl = null } = {}) {
+  constructor({ equipped = {}, proportions = {}, skinUrl = null, outfitKey = '' } = {}) {
     this.root = new THREE.Group();          // moved/rotated by Player; character faces +Z
     this.inner = new THREE.Group();
     this.inner.scale.setScalar(WORLD.avatarScale);
@@ -106,6 +123,9 @@ export class BloxityAvatar {
     this.equipped = {};
     this.pendingEquipped = { ...equipped };
     this.skinUrl = skinUrl;
+    this.outfitKey = outfitKey || '';
+    this.dressed = null;   // the character kit's handle while it draws the look
+    this.character = null; // a custom uploaded character worn instead of player.glb
     this.bones = {};      // name -> bone
     this.bind = {};       // name -> { p, q, s }
     this.lateral = {};    // name -> local axis matching model X
@@ -127,22 +147,135 @@ export class BloxityAvatar {
   }
 
   async _load() {
+    const eq = this.pendingEquipped || {};
     let gltf = null;
-    try { gltf = await loadBase(); } catch (err) { console.warn('[avatar] player.glb failed, using fallback rig', err); }
-    if (gltf) this._setupGltf(SkeletonUtils.clone(gltf.scene));
+    // a custom character: its own GLB (same 22 bones, so every animation plays on it)
+    const character = await bloxity.characterFor(eq);
+    if (character?.glbUrl) {
+      try { gltf = await loadCharacterGlb(character.glbUrl); this.character = character; } catch (err) { console.warn('[avatar] custom character failed, using the regular avatar', err); }
+    }
+    if (!gltf) { try { gltf = await loadBase(); } catch (err) { console.warn('[avatar] player.glb failed, using fallback rig', err); } }
+    if (gltf) this._setupGltf(SkeletonUtils.clone(gltf.scene), !!this.character);
     else this._setupFallback();
-    await this.setEquipped(this.pendingEquipped, this.skinUrl);
+    if (this.character) { this.props = {}; this._applyCharacterTexture(); }
+    if (await this._dress(this.outfitKey)) this.equipped = { ...eq };
+    else await this.setEquipped(eq, this.skinUrl);
+    if (this.tool) this.toolPending = true; // put the tool back in the (new) hand
     return this;
   }
 
-  _setupGltf(model) {
+  // The platform character kit draws the whole look onto this rig. Resolves false when it can't
+  // (kit off for the game, a custom character, an invalid key...): then the look is drawn by hand.
+  async _dress(key) {
+    const kit = bloxity.characterKit();
+    if (!kit?.dress || !key || !this.model || this.fallback || this.character) return false;
+    try { if (kit.canDress && !kit.canDress(key)) return false; } catch { return false; }
+    try {
+      const handle = await kit.dress({ THREE, GLTFLoader, root: this.model, outfitKey: key, proportions: 'game' });
+      if (!handle) return false;
+      this.dressed = handle;
+      this.outfitKey = key;
+      return true;
+    } catch (err) {
+      console.warn('[avatar] character kit failed, drawing the look by hand', err);
+      return false;
+    }
+  }
+
+  // Everything drawn by hand taken off (before the kit takes over).
+  _clearManual() {
+    for (const key of Object.keys(this.attachments)) this._detach(key);
+    for (const slot of Object.keys(PART_SLOT)) if (this.partMeshes?.[slot]) this.partMeshes[slot].geometry = this.origGeos[slot];
+    this.equipped = {};
+    this.currentSkinUrl = null;
+  }
+
+  // One call for any change of look (the local player's own, or one another player sent): the kit
+  // when it can draw it, a rebuild for a different custom character, otherwise by hand.
+  async setLook({ equipped = {}, proportions = {}, outfitKey = '', skinUrl = null } = {}) {
+    if (!this.model) {
+      this.pendingEquipped = { ...equipped };
+      this.props = { ...proportions };
+      this.outfitKey = outfitKey || '';
+      this.skinUrl = skinUrl;
+      return this.ready;
+    }
+    const charId = isEq(equipped.characterId) ? String(equipped.characterId) : '';
+    if (charId !== (this.character ? String(this.character.id ?? equipped.characterId) : '')) return this._rebuild({ equipped, proportions, outfitKey, skinUrl });
+    this.props = this.character ? {} : { ...proportions };
+    const kit = bloxity.characterKit();
+    let canKit = false;
+    try { canKit = !!(outfitKey && kit?.dress && (!kit.canDress || kit.canDress(outfitKey))); } catch {}
+    if (this.dressed) {
+      if (canKit && outfitKey === this.outfitKey) { this.equipped = { ...equipped }; return this; }
+      let ok = false;
+      if (canKit) { try { ok = await this.dressed.update(outfitKey); } catch { ok = false; } }
+      if (ok) { this.outfitKey = outfitKey; this.equipped = { ...equipped }; return this; }
+      // the kit can't draw this look: the rig is back to the stock body, drawn by hand from here
+      try { this.dressed.dispose(); } catch {}
+      this.dressed = null;
+      this._restoreMaterials();
+      this.equipped = {};
+      this.currentSkinUrl = null;
+    } else if (canKit && !this.character) {
+      this._clearManual();
+      if (await this._dress(outfitKey)) { this.equipped = { ...equipped }; return this; }
+    }
+    this.outfitKey = outfitKey || '';
+    await this.setEquipped(equipped, skinUrl);
+    return this;
+  }
+
+  // A different custom character (or back to the regular one): the rig is built again.
+  async _rebuild(look) {
+    await this.ready;
+    try { this.dressed?.dispose(); } catch {}
+    this.dressed = null;
+    for (const key of Object.keys(this.attachments)) this._detach(key);
+    this.tool?.parent?.remove(this.tool);
+    if (this.model) this.inner.remove(this.model);
+    Object.assign(this, { model: null, skeleton: null, bones: {}, bind: {}, lateral: {}, restInverse: {}, attachments: {}, pairs: [], partMeshes: {}, origGeos: {}, character: null, fallback: false, equipped: {}, currentSkinUrl: null });
+    this.pendingEquipped = { ...look.equipped };
+    this.props = { ...look.proportions };
+    this.outfitKey = look.outfitKey || '';
+    this.skinUrl = look.skinUrl;
+    this.ready = this._load();
+    return this.ready;
+  }
+
+  // the custom character's own texture (only where its GLB brought none)
+  _applyCharacterTexture() {
+    const url = this.character?.textureUrl;
+    if (!url) return;
+    new THREE.TextureLoader().setCrossOrigin('anonymous').load(url, (tex) => {
+      tex.flipY = false;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.model?.traverse((c) => { if (c.isMesh && c.material && !c.material.map) { c.material.map = tex; c.material.needsUpdate = true; } });
+    }, undefined, () => {});
+  }
+
+  // after the kit lets go: our own skin material on the body again
+  _restoreMaterials() {
+    this.model?.traverse((c) => {
+      if (!c.isSkinnedMesh) return;
+      if (!(c.material?.userData?.bloxityAvatar)) c.material = this._bodyMaterial();
+    });
+  }
+
+  _bodyMaterial() {
+    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0, roughness: 0.85 });
+    m.userData.bloxityAvatar = true;
+    return m;
+  }
+
+  _setupGltf(model, keepMaterials = false) {
     this.model = model;
     this.partMeshes = {};
     this.origGeos = {};
     model.traverse((c) => {
       if (c.isSkinnedMesh) {
         if (!this.skeleton) this.skeleton = c.skeleton;
-        c.material = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0, roughness: 0.85 });
+        if (!keepMaterials) c.material = this._bodyMaterial();
         c.castShadow = true;
         c.receiveShadow = false;
         c.frustumCulled = false;
@@ -274,36 +407,36 @@ export class BloxityAvatar {
     }
     const prev = this.equipped;
     this.equipped = { ...eq };
-    if (this.fallback) return;
+    if (this.fallback || this.dressed) return; // the kit draws the whole look itself
 
     const url = skinUrl || skinUrlFor(eq);
-    if (url !== this.currentSkinUrl) {
+    if (!this.character && url !== this.currentSkinUrl) {
       this.currentSkinUrl = url;
       loadPixelTexture(url)
         .catch(() => loadPixelTexture(`${cdn()}/skins/0.png`))
         .then((tex) => this._applySkin(tex))
         .catch(() => {});
     }
-    for (const [slot, info] of Object.entries(PART_SLOT)) {
-      if (eq[info.key] !== prev[info.key]) this._swapPart(slot, eq[info.key]);
+    if (!this.character) {
+      for (const [slot, info] of Object.entries(PART_SLOT)) {
+        if (eq[info.key] !== prev[info.key]) this._swapPart(slot, eq[info.key]);
+      }
     }
-    for (const key of ['hatId', 'hairId', 'maskId']) {
-      if (eq[key] !== prev[key]) this._attachHeadItem(key, eq[key]);
-    }
+    if (eq.hatId !== prev.hatId) this._attachHeadItem('hatId', eq.hatId);
     if (eq.backId !== prev.backId) this._attachBack(eq.backId);
-    for (const [key, a] of Object.entries(ACCESSORIES)) {
-      if (eq[key] !== prev[key]) this._attachAccessory(key, a, eq[key]);
-    }
-    for (const [key, a] of Object.entries(PAIRS)) {
-      if (eq[key] !== prev[key]) this._attachPair(key, a, eq[key]);
+    // every other bone-attached slot, from Bloxity's list (so slots it adds later work too)
+    for (const slot of bloxity.accessorySlots() || FALLBACK_SLOTS) {
+      if (!slot?.field || !slot.bone) continue;
+      if (eq[slot.field] !== prev[slot.field]) this._attachSlot(slot, eq[slot.field]);
     }
   }
 
   setProportions(p = {}) {
-    this.props = { ...p };
+    this.props = this.character ? {} : { ...p }; // a custom character takes no proportions
   }
 
   _applySkin(tex) {
+    if (this.dressed || this.character || !this.model) return;
     this.model.traverse((c) => {
       if (c.isSkinnedMesh && c.material) {
         c.material.map = tex;
@@ -371,7 +504,7 @@ export class BloxityAvatar {
     try {
       const obj = await this._texturedObj('hats', id);
       if (this.equipped[key] !== id) return;
-      obj.position.set(0, 0.8, 0);
+      if (!this._fitToCharacter(obj, 'Neck1', [0, 5.6, 0])) obj.position.set(0, 0.8, 0);
       this.bones.Neck1.add(obj);
       this.attachments[key] = obj;
     } catch (err) { console.warn('[avatar] head item failed', err); }
@@ -383,50 +516,87 @@ export class BloxityAvatar {
     try {
       const obj = await this._texturedObj('back', id);
       if (this.equipped.backId !== id) return;
+      this._fitToCharacter(obj, 'Spine2', [0, 4.2, 0]);
       this.bones.Spine2.add(obj);
       this.attachments.backId = obj;
     } catch (err) { console.warn('[avatar] back item failed', err); }
   }
 
-  // neck / chest / waist: local = restInverse(bone) * scale(tsx,1,1) * translate(origin)
-  async _attachAccessory(key, a, id) {
-    this._detach(key);
-    if (!isEq(id) || !this.bones[a.bone]) return;
-    try {
-      const obj = await this._texturedObj(a.slot, id);
-      if (this.equipped[key] !== id) return;
-      obj.matrixAutoUpdate = false;
-      obj.userData.accessory = a;
-      this.bones[a.bone].add(obj);
-      this.attachments[key] = obj;
-      this._updateAccessoryMatrix(obj);
-    } catch (err) { console.warn('[avatar] accessory failed', err); }
+  // An item fitted to a custom character: local = characterAccessoryMatrix(character, bone) * the
+  // item's place in player.glb model space. Returns false (nothing done) for the regular avatar or an
+  // older character without the matrix.
+  _fitToCharacter(obj, bone, origin) {
+    if (!this.character) return false;
+    const M = bloxity.characterAccessoryMatrix(this.character, bone);
+    if (!M || M.length !== 16) return false;
+    obj.matrixAutoUpdate = false;
+    obj.matrix.fromArray(M).multiply(new THREE.Matrix4().makeTranslation(origin[0], origin[1], origin[2]));
+    obj.matrixWorldNeedsUpdate = true;
+    return true;
   }
 
+  // Any slot from getAccessorySlots(): the mesh under slot.bone at restInverse(bone) * translate(origin)
+  // (and a mirrored copy under slot.mirrorBone). inheritScale false (hands, shoes): it follows the
+  // bone's position and rotation only, placed every frame (_updatePairs).
+  async _attachSlot(slot, id) {
+    const key = slot.field;
+    this._detach(key);
+    const bone = this.bones[slot.bone];
+    if (!isEq(id) || !bone || !this.restInverse[slot.bone]) return;
+    if (this.character && !CHARACTER_FIT_BONES.has(slot.bone)) return; // hands / shoes are not fitted to custom characters
+    try {
+      const urls = bloxity.accessoryUrls(key, id) || { mesh: `${cdn()}/items/${slot.dir}/${id}.obj`, texture: `${cdn()}/textures/${slot.dir}/${id}.png` };
+      const obj = await this._texturedUrls(urls.mesh, urls.texture);
+      if (this.equipped[key] !== id || this.dressed || !this.bones[slot.bone]) return;
+      const o = slot.origin || [0, 0, 0];
+      const mirror = slot.mirrorBone && this.bones[slot.mirrorBone] ? slot.mirrorBone : null;
+      const list = [obj];
+      if (mirror) list.push(obj.clone());
+      if (slot.inheritScale === false) {
+        const T = new THREE.Matrix4().makeTranslation(o[0], o[1], o[2]);
+        list.forEach((it, i) => {
+          const b = i ? mirror : slot.bone;
+          const local = this.restInverse[b].clone();
+          if (i && !slot.mirroredFile) local.multiply(new THREE.Matrix4().makeScale(-1, 1, 1));
+          local.multiply(T);
+          it.matrixAutoUpdate = false;
+          this.model.add(it);
+          this.pairs.push({ key, obj: it, bone: this.bones[b], local, side: i ? -1 : 1, type: slot.type });
+        });
+      } else {
+        list.forEach((it, i) => {
+          const b = i ? mirror : slot.bone;
+          it.matrixAutoUpdate = false;
+          it.userData.accessory = { bone: b, origin: o, mirror: !!i && !slot.mirroredFile };
+          this.bones[b].add(it);
+          if (!this._fitToCharacter(it, b, o)) this._updateAccessoryMatrix(it);
+        });
+      }
+      this.attachments[key] = list.length > 1 ? list : obj;
+    } catch (err) { console.warn(`[avatar] ${slot.type || key} failed`, err); }
+  }
+
+  // local = restInverse(bone) * scale(torsoScaleX, 1, 1) (torso bones) * scale(-1, 1, 1) (mirror copy) * translate(origin)
   _updateAccessoryMatrix(obj) {
     const a = obj.userData.accessory;
-    const tsx = this.props.torsoScaleX ?? 1;
-    obj.matrix.copy(this.restInverse[a.bone])
-      .multiply(_m.makeScale(tsx, 1, 1))
-      .multiply(_m2.makeTranslation(a.origin[0], a.origin[1], a.origin[2]));
+    if (!a || !this.restInverse[a.bone] || this.character) return;
+    const tsx = TORSO_BONES.has(a.bone) ? (this.props.torsoScaleX ?? 1) : 1;
+    obj.matrix.copy(this.restInverse[a.bone]).multiply(_m.makeScale(tsx, 1, 1));
+    if (a.mirror) obj.matrix.multiply(_m.makeScale(-1, 1, 1));
+    obj.matrix.multiply(_m2.makeTranslation(a.origin[0], a.origin[1], a.origin[2]));
     obj.matrixWorldNeedsUpdate = true;
   }
 
-  // hand / shoes: a pair that follows the leaf bones' position + rotation only.
-  async _attachPair(key, a, id) {
-    this._detach(key);
-    if (!isEq(id) || !this.bones[a.left] || !this.bones[a.right]) return;
-    try {
-      const left = await this._texturedObj(a.slot, id);
-      if (this.equipped[key] !== id) return;
-      const right = left.clone();
-      for (const o of [left, right]) { o.matrixAutoUpdate = false; this.model.add(o); }
-      const localL = this.restInverse[a.left].clone();
-      const localR = this.restInverse[a.right].clone().multiply(new THREE.Matrix4().makeScale(-1, 1, 1));
-      this.pairs.push({ key, obj: left, bone: this.bones[a.left], local: localL, side: 1, isHand: a.slot === 'hand' });
-      this.pairs.push({ key, obj: right, bone: this.bones[a.right], local: localR, side: -1, isHand: a.slot === 'hand' });
-      this.attachments[key] = [left, right];
-    } catch (err) { console.warn('[avatar] pair accessory failed', err); }
+  async _texturedUrls(meshUrl, texUrl) {
+    const [obj, tex] = await Promise.all([loadObj(meshUrl), texUrl ? loadPixelTexture(texUrl).catch(() => null) : null]);
+    obj.traverse((c) => {
+      if (c.isMesh) {
+        if (tex) { tex.flipY = true; tex.needsUpdate = true; }
+        c.material = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide });
+        c.castShadow = true;
+      }
+    });
+    return obj;
   }
 
   _updatePairs() {
@@ -435,9 +605,9 @@ export class BloxityAvatar {
     const p = this.props;
     for (const pr of this.pairs) {
       _m.multiplyMatrices(modelInv, pr.bone.matrixWorld).decompose(_p, _q, _s);
-      const shift = pr.isHand
+      const shift = pr.type === 'hand'
         ? pr.side * 0.8 * (2 * ((p.shoulderWidth ?? 1) - 1) + 2 * ((p.torsoScaleX ?? 1) - 1))
-        : pr.side * 0.8 * 0.6 * ((p.legOffsetX ?? 1) - 1);
+        : pr.type === 'shoes' ? pr.side * 0.8 * 0.6 * ((p.legOffsetX ?? 1) - 1) : 0;
       _p.x += shift;
       pr.obj.matrix.compose(_p, _q, _one).multiply(pr.local);
       pr.obj.matrixWorldNeedsUpdate = true;
@@ -630,12 +800,14 @@ export class BloxityAvatar {
 
     this.root.updateMatrixWorld(true);
     for (const a of Object.values(this.attachments)) {
-      if (!Array.isArray(a) && a.userData.accessory) this._updateAccessoryMatrix(a);
+      for (const it of Array.isArray(a) ? a : [a]) if (it.userData.accessory) this._updateAccessoryMatrix(it);
     }
     this._updatePairs();
   }
 
   dispose() {
+    try { this.dressed?.dispose(); } catch {}
+    this.dressed = null;
     this.root.parent?.remove(this.root);
     this.root.traverse((o) => {
       if (o.isMesh && !o.isSkinnedMesh) o.geometry?.dispose?.();

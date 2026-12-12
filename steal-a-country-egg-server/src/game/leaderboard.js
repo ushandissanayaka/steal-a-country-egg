@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { pruneKeys } from './prune.js';
 
 const DATA_DIR = process.env.DATA_DIR || './data';
 const FILE = path.join(DATA_DIR, 'leaderboard.json');
@@ -15,7 +16,8 @@ let dirty = false;
 
 try {
   const saved = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-  for (const [k, v] of Object.entries(saved || {})) if (v && typeof v === 'object') scores.set(k, v);
+  for (const [k, v] of Object.entries(saved || {})) if (v && typeof v === 'object' && !pruneKeys().has(k)) scores.set(k, v);
+  if (pruneKeys().size) dirty = true; // written back without them
 } catch { /* no board saved yet */ }
 
 const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };

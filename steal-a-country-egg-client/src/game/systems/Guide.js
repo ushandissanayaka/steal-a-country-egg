@@ -40,7 +40,7 @@ export class Guide {
   set step(v) {
     this.hunt.tutorial = v;
     if (v === TUTORIAL_DONE) {
-      this.hunt.toast('Tutorial complete! Now get stronger and steal heavier pets! 💪', '#ffd23a');
+      this.hunt.toast('Tutorial complete! Now get stronger and steal heavier countries! 💪', '#ffd23a');
       sound.coins(12);
     }
     this.game.net?.save?.();
@@ -159,7 +159,7 @@ export class Guide {
       default: ({ target, msg } = this.free(str, wild, touch));
     }
     this.arrows.set(target);
-    this.arrows.update(dt, p, (x, z) => this.ground(x, z));
+    this.arrows.update(dt, p, (x, z) => this.ground(x, z), this.game.physics);
     // the message only goes to the screen when it changes (or its countdown moves)
     const key = msg ? JSON.stringify(msg) : '';
     if (key !== this.lastKey) {
@@ -178,7 +178,7 @@ export class Guide {
     if (ready) return { target: this.at(ready.x, ready.z, 12, 1.8), msg: { text: 'An egg is ready! Hold E to hatch it ✨', key: 'E' } };
     if (h.riding) return { target: this.safeZone(), msg: { text: 'Ride back to the Safe Zone! 🏃' } };
     if (h.held) return { target: this.frameSpot(), msg: { text: touch ? 'Tap inside your frame to place it!' : 'Click inside your frame to place it!', cursor: touch ? 'tap' : 'click' } };
-    if (h.bag.length) return { target: this.frameSpot(), msg: { text: 'Take your pets to your frame! 🏡' } };
+    if (h.bag.length) return { target: this.frameSpot(), msg: { text: 'Take your countries to your frame! 🏡' } };
     if (wild && Math.hypot(wild.mesh.position.x - h.pos.x, wild.mesh.position.z - h.pos.z) < 60) {
       return wild.power <= str
         ? { target: this.petTarget(wild), msg: { text: `Hold E to ${wild.remote ? 'steal' : 'climb on'}!`, sub: `${wild.weight.toFixed(1)} KG · 💪 ${short(wild.power)}`, key: 'E' } }

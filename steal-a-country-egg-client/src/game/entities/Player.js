@@ -15,8 +15,8 @@ function lerpAngle(a, b, t) {
 }
 
 export class LocalPlayer {
-  constructor({ name, x, z, equipped, proportions, skinUrl }) {
-    this.avatar = new BloxityAvatar({ equipped, proportions, skinUrl });
+  constructor({ name, x, z, equipped, proportions, skinUrl, outfitKey }) {
+    this.avatar = new BloxityAvatar({ equipped, proportions, skinUrl, outfitKey });
     this.root = new THREE.Group();
     this.root.add(this.avatar.root);
     this.setName(name);
@@ -77,7 +77,11 @@ export class LocalPlayer {
       this.body.grounded = false;
     }
 
+    const wasAir = !this.body.grounded, fallV = -this.body.vel.y, air = this.airT || 0;
     physics.step(this.body, dt);
+    // landing after a jump (or a drop): tell the game, so magic bursts out over the ground
+    if (wasAir && this.body.grounded && air > 0.25 && !this.rideHeight) this.onLand?.(this.body.pos, fallV / JUMP_VELOCITY);
+    this.airT = this.body.grounded ? 0 : air + dt;
     if (len > 0.05) this.ry = lerpAngle(this.ry, Math.atan2(wx, wz), 1 - Math.exp(-dt * 14));
 
     const moving = Math.hypot(this.body.vel.x, this.body.vel.z);

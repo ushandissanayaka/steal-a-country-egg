@@ -11,9 +11,12 @@ import { verifyPlayer } from '../auth/legionAuth.js';
 import { loadForPlayer, saveProfile, cleanSave } from '../game/profiles.js';
 import { reportScores } from '../game/leaderboardReporter.js';
 import { recordScore, boards } from '../game/leaderboard.js';
+import { badgesOnJoin, awardBadges, forgetBadges } from '../game/badges.js';
+import { eventKnobs, onKnobs } from '../game/events.js';
 
 const SAFE_Z = WORLD.lineZ;   // north of this line is the track; the Starting Place is safe
 const TRAP_LIFE = 90_000;      // a trap stays set this long
+const RECONNECT_SECONDS = 90; // a dropped player's place (and frame) is kept this long for them to come back
 const BOARD_EVERY = 60; // seconds between leaderboard updates (the boards count down to it)
 
 const short = (v, n) => String(v ?? '').slice(0, n);
@@ -26,6 +29,8 @@ export class StartingPlaceRoom extends Room {
     this.setState(new RoomState());
     this.setPatchRate(66);
     this.who = new Map(); // sessionId -> { key, account }
+    // Bloxity events: the live knob values go to everyone as they change
+    this.offKnobs = onKnobs((knobs) => this.broadcast('events', { knobs }));
 
     this.onMessage('move', (client, m) => {
       const p = this.state.players.get(client.sessionId);
@@ -75,7 +80,7 @@ export class StartingPlaceRoom extends Room {
       if (!p || !m) return;
       if ('ride' in m) p.ride = short(m.ride, 200);
       if ('pets' in m) p.pets = short(m.pets, 4000);
-      if ('look' in m) p.look = short(m.look, 2000);
+      if ('look' in m) p.look = short(m.look, 4000);
       if ('name' in m && !this.who.get(client.sessionId)?.account) p.name = short(m.name, 24); // guests pick their shown name
       if ('pfp' in m) p.pfp = short(m.pfp, 400);
       if ('penLevel' in m) p.penLevel = Math.max(1, Math.min(6, Math.floor(Number(m.penLevel)) || 1));
@@ -121,6 +126,24 @@ export class StartingPlaceRoom extends Room {
 
     // ping: sent straight back, so the client can measure its round trip (its signal)
     this.onMessage('ping', (client, t) => { if (typeof t === 'number') { client.send('pong', t); client.send('clock', Date.now()); } }); // clock: everyone's day and night match
+    // signed in (or out) while playing: who they are changes in place, in the same room and frame
+    this.onMessage('auth', async (client, m) => {
+      try {
+        const who = await verifyPlayer({ token: m?.token, guestKey: m?.guestKey }, client.sessionId);
+        const prev = this.who.get(client.sessionId);
+        const p = this.state.players.get(client.sessionId);
+        if (!p || !client || (prev && prev.key === who.key)) return;
+        this.who.set(client.sessionId, who);
+        if (who.name) p.name = who.name;
+        else if (m?.name) p.name = short(m.name, 24);
+        const profile = await loadForPlayer(who);
+        client.send('welcome', { plot: p.plot, profile, account: who.account, name: p.name, reauth: true });
+        badgesOnJoin(who.key, profile);
+        if (profile) recordScore(who.key, p.name, profile);
+        this.sendBoards(client);
+      } catch (err) { console.warn('[room] re-auth failed:', err?.message || err); }
+    });
+
     this.onMessage('save', (client, data) => {
       try {
         const who = this.who.get(client.sessionId);
@@ -128,6 +151,7 @@ export class StartingPlaceRoom extends Room {
         if (!who || !clean) return;
         saveProfile(who.key, clean);
         reportScores(who.key, clean);
+        awardBadges(who.key, clean); // achievements the progress has reached
         recordScore(who.key, this.state.players.get(client.sessionId)?.name, clean);
       } catch (err) {
         console.warn('[room] bad save from', client.sessionId, err?.message || err); // one bad message never stops the server
@@ -153,16 +177,23 @@ export class StartingPlaceRoom extends Room {
     this.who.set(client.sessionId, who);
     // a free frame
     const taken = new Set([...this.state.players.values()].map((p) => p.plot));
+    // the frame they had before (coming back after a lost connection), if it is free; else the first free one
+    const want = Math.floor(Number(options?.plot));
     let plot = 0;
-    while (taken.has(plot)) plot++;
+    if (Number.isFinite(want) && want >= 0 && want < MAX_CLIENTS && !taken.has(want)) plot = want;
+    else while (taken.has(plot)) plot++;
     const p = new PlayerState();
     p.plot = plot;
     p.name = who.name || short(options?.name, 24) || 'Player';
     p.pfp = short(options?.pfp, 400);
-    p.look = short(options?.look, 2000);
+    p.look = short(options?.look, 4000);
+    // the look Bloxity verified beats the one the client sent
+    if (who.outfitKey) { try { const l = JSON.parse(p.look || '{}'); if (l && typeof l.eq === 'object') p.look = short(JSON.stringify({ ...l, k: who.outfitKey }), 4000); } catch {} }
     this.state.players.set(client.sessionId, p);
     const profile = await loadForPlayer(who);
     client.send('welcome', { plot, profile, account: who.account, name: p.name });
+    client.send('events', { knobs: eventKnobs() });
+    badgesOnJoin(who.key, profile);
     if (profile) recordScore(who.key, p.name, profile);
     this.sendBoards(client);
   }
@@ -173,10 +204,21 @@ export class StartingPlaceRoom extends Room {
     client.send('leaders', { ...boards(who?.key), next });
   }
 
-  onLeave(client) {
+  async onLeave(client, consented) {
+    // lost the connection without leaving: their place, frame and progress wait for them to come back
+    if (!consented && this.state.players.has(client.sessionId)) {
+      try {
+        await this.allowReconnection(client, RECONNECT_SECONDS);
+        return; // back in, as if nothing happened
+      } catch { /* did not come back in time */ }
+    }
     this.state.players.delete(client.sessionId);
     for (const [id, t] of this.traps) if (t.by === client.sessionId) { this.traps.delete(id); this.broadcast('trapGone', { id }); }
     this.swungAt.delete(client.sessionId);
+    const who = this.who.get(client.sessionId);
+    if (who && ![...this.who.entries()].some(([id, w]) => id !== client.sessionId && w.key === who.key)) forgetBadges(who.key);
     this.who.delete(client.sessionId);
   }
+
+  onDispose() { this.offKnobs?.(); }
 }

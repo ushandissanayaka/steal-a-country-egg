@@ -609,6 +609,6 @@ export function animatePet(g, dt, speed) {
 
 // Every pet by name, and which zone it hatches in.
 export const PET_BY_NAME = {};
-for (const [zone, list] of Object.entries(ANIMAL_PETS)) for (const p of list) PET_BY_NAME[p.name] = { ...p, zone: Number(zone) };
+// only country balls: animals from old saves are not loaded any more (they drop out of the frame and the bag)
 for (const [zone, list] of Object.entries(ZONE_PETS)) for (const p of list) PET_BY_NAME[p.name] = { ...p, zone: Number(zone) };
 export const PET_COUNT = Object.values(ZONE_PETS).reduce((a, l) => a + l.length, 0);

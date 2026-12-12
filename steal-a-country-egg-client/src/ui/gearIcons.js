@@ -2,17 +2,14 @@
 // light from the front.
 
 import * as THREE from 'three';
+import { renderIcon } from './iconRenderer.js';
 import { buildAuraFigure } from '../game/entities/Aura.js';
 
 const SIZE = 320;
 const cache = new Map();
-let renderer = null, scene = null, camera = null;
+let scene = null, camera = null; // drawn with the shared icon renderer (iconRenderer.js)
 
 function setup() {
-  renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
-  renderer.setSize(SIZE, SIZE);
-  renderer.setPixelRatio(1);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
   scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight('#ffffff', '#7a7a9a', 2.4));
   const sun = new THREE.DirectionalLight('#ffffff', 2.0);
@@ -23,7 +20,7 @@ function setup() {
 
 function render(key, object, { tilt = 0 } = {}) {
   if (cache.has(key)) return cache.get(key);
-  if (!renderer) setup();
+  if (!scene) setup();
   const holder = new THREE.Group();
   holder.add(object);
   holder.rotation.z = tilt;
@@ -34,10 +31,10 @@ function render(key, object, { tilt = 0 } = {}) {
   const r = Math.max(s.x, s.y) * 0.62;
   camera.position.set(c.x + r * 0.35, c.y + r * 0.35, c.z + r * 3.6);
   camera.lookAt(c);
-  renderer.render(scene, camera);
-  const url = renderer.domElement.toDataURL('image/png');
+  const url = renderIcon(scene, camera, SIZE);
   scene.remove(holder);
   holder.traverse((o) => { o.geometry?.dispose(); });
+  if (!url) return ''; // nothing came out: drawn again next time
   cache.set(key, url);
   return url;
 }

@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { MongoClient } from 'mongodb';
+import { pruneKeys, prunedDone } from './prune.js';
 
 const DATA_DIR = process.env.DATA_DIR || './data';
 const FILE = path.join(DATA_DIR, 'profiles.json');
@@ -17,10 +18,16 @@ export async function initProfiles() {
     await client.connect();
     col = client.db().collection('profiles');
     console.log('[profiles] using MongoDB');
+    if (pruneKeys().size) await col.deleteMany({ _id: { $in: [...pruneKeys()] } });
   } else {
     try { file = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { file = {}; }
+    if (pruneKeys().size) {
+      for (const k of pruneKeys()) delete file[k];
+      fs.writeFileSync(FILE, JSON.stringify(file));
+    }
     console.log(`[profiles] using ${FILE}`);
   }
+  prunedDone();
 }
 
 export async function loadProfile(key) {
@@ -77,6 +84,7 @@ export function cleanSave(d) {
     potions: obj(d.potions, (v) => num(v, 1e7)),
     dumbbell: num(d.dumbbell, 50), slotsBought: num(d.slotsBought, 200), penLevel: num(d.penLevel, 500), millLevel: num(d.millLevel, 6),
     tutorial: num(d.tutorial, 20),
+    stolen: num(d.stolen, 1e9), // eggs stolen all-time (for the achievements)
     auras: (Array.isArray(d.auras) ? d.auras : []).slice(0, 40).map((a) => str(a, 24)), aura: str(d.aura, 24),
     codesUsed: (Array.isArray(d.codesUsed) ? d.codesUsed : []).slice(0, 50).map((c) => str(c, 24)),
     index: obj(d.index, (r) => ({ count: num(r?.count, 1e9), max: num(r?.max, 1e6), min: num(r?.min, 1e6), claimed: !!r?.claimed })),

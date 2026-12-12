@@ -22,11 +22,16 @@ const woodAt = (t) => fadeAt(WOOD_FADE, t);
 export const FRAME_LEVELS = [
   null,
   { steps: 0, fade: WOOD_FADE, cap: '#fff2a8', flag: '#22306e', base: [] },
-  { steps: 2, fade: ['#1f6e3a', '#2f8f4a', '#3fb85a', '#5fd86a', '#8af07a', '#b6f89a', '#dcffc0'], cap: '#fff2a8', flag: '#1f8f4a', base: ['#5fd86a', '#3fb85a', '#ffd23a', '#8af07a', '#2f8f4a'] },
-  { steps: 4, fade: ['#1a3a8a', '#2a5ac8', '#3a8af0', '#5ab0ff', '#8ad0ff', '#c0e8ff', '#ffffff'], cap: '#ffffff', flag: '#2a5ac8', base: ['#5ab0ff', '#ffffff', '#3a8af0', '#8ad0ff', '#ffd23a'] },
-  { steps: 6, fade: ['#4a1a7a', '#7a2ab8', '#a84ae8', '#d06af0', '#ff8ad8', '#ffb0e8', '#ffd8f4'], cap: '#ffe14a', flag: '#a84ae8', base: ['#d06af0', '#ff8ad8', '#7a2ab8', '#ffb0e8', '#5ae0ff'] },
-  { steps: 8, fade: ['#8a1a1a', '#c8281e', '#f0501a', '#ff8a1a', '#ffc21a', '#ffe14a', '#fff6b0'], cap: '#ffffff', flag: '#c8281e', base: ['#ffc21a', '#f0501a', '#c8281e', '#ffe14a', '#ff8a1a'] },
-  { steps: 10, fade: ['#ff4a8a', '#ff8a3a', '#ffd23a', '#5ae04a', '#3ac8ff', '#8a6aff', '#e8a8ff'], cap: '#ffffff', flag: '#ffd23a', base: ['#ff4a8a', '#ffd23a', '#5ae04a', '#3ac8ff', '#8a6aff', '#ff8a3a'] },
+  // upgrade 1: gold and white
+  { steps: 2, fade: ['#7a4e00', '#a87408', '#d4a017', '#f0c030', '#ffd84a', '#ffeaa0', '#ffffff'], cap: '#ffffff', flag: '#d4a017', base: ['#ffd23a', '#ffffff', '#e0a81a', '#fff4c8', '#c8901a', '#ffffff'] },
+  // upgrade 2: dark blue, black and white
+  { steps: 4, fade: ['#05070f', '#0a1230', '#0f1f5a', '#14307f', '#1c44a8', '#7a90c8', '#ffffff'], cap: '#ffffff', flag: '#0f1f5a', base: ['#0f1f5a', '#ffffff', '#08080e', '#1c44a8', '#f0f0f0', '#14307f'] },
+  // upgrade 3: purple, white and black
+  { steps: 6, fade: ['#0a0610', '#2a0a4a', '#4a1580', '#6a20b0', '#8a3ad8', '#c8a0f0', '#ffffff'], cap: '#ffffff', flag: '#6a20b0', base: ['#6a20b0', '#ffffff', '#0a0610', '#8a3ad8', '#f4ecff', '#4a1580'] },
+  // upgrade 4: red, black and white
+  { steps: 8, fade: ['#0c0505', '#3a0808', '#7a0f0f', '#b01818', '#e02424', '#f08a8a', '#ffffff'], cap: '#ffffff', flag: '#b01818', base: ['#c81e1e', '#ffffff', '#0c0505', '#e02424', '#f4f4f4', '#7a0f0f'] },
+  // upgrade 5: green, white and black
+  { steps: 10, fade: ['#040a05', '#0a3a14', '#0f6a24', '#16983a', '#22c24e', '#a0eab4', '#ffffff'], cap: '#ffffff', flag: '#16983a', base: ['#16983a', '#ffffff', '#040a05', '#22c24e', '#f0fff4', '#0f6a24'] },
 ];
 export const MAX_FRAME_LEVEL = FRAME_LEVELS.length - 1;
 export const STEP_H = 0.9;      // one step (a player walks straight up it)
@@ -197,7 +202,7 @@ export class Pens {
 
       // the owner's name, painted on the floor in the middle of the pen (empty until claimed)
       const mid = W((x0 + x1) / 2, 0);
-      const label = makeTextPlane([{ text: 'Empty Pen', size: 64, fill: '#ffffff', stroke: 'rgba(0,0,0,0.35)' }], 5);
+      const label = makeTextPlane([{ text: 'Empty Frame', size: 64, fill: '#ffffff', stroke: 'rgba(0,0,0,0.35)' }], 5);
       label.rotation.order = 'YXZ';
       label.rotation.set(-Math.PI / 2, facing + Math.PI, 0); // lying flat, read from the gate
       label.position.set(mid.x, 0.08, mid.z);
@@ -250,7 +255,9 @@ export class Pens {
     const glow = new Voxels();
     const lanterns = Math.min(posts.length, (level - 1) * 4);
     if (lanterns > 0) {
-      const lamp = theme.base.length ? theme.base : ['#ffd23a'];
+      // the lanterns glow in the level's bright colours (never its black)
+      const bright = theme.base.filter((c) => new THREE.Color(c).getHSL({}).l > 0.3);
+      const lamp = bright.length ? bright : ['#ffd23a'];
       const top = H + POST_H + 0.45;
       for (let k = 0; k < lanterns; k++) {
         const p = posts[Math.floor(((k + 0.5) / lanterns) * posts.length)];

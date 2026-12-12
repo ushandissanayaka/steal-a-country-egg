@@ -163,6 +163,31 @@ function angrySprite(worldW) {
   }, 160, 140, worldW);
 }
 
+// A comic speech bubble (white, a thick dark outline, a tail pointing down at the speaker) with the
+// words in big bold letters, red for a shout. Redrawn for each line.
+function drawBubble(c, text) {
+  const g = c.getContext('2d'), W = c.width, H = c.height;
+  g.clearRect(0, 0, W, H);
+  let size = 92;
+  g.font = `900 ${size}px "Arial Black", sans-serif`;
+  while (g.measureText(text).width > W - 120 && size > 40) { size -= 4; g.font = `900 ${size}px "Arial Black", sans-serif`; }
+  const tw = Math.min(W - 60, g.measureText(text).width + 90), bh = size + 70;
+  const x = (W - tw) / 2, y = 14, r = 46;
+  g.beginPath();
+  g.moveTo(x + r, y); g.lineTo(x + tw - r, y); g.quadraticCurveTo(x + tw, y, x + tw, y + r);
+  g.lineTo(x + tw, y + bh - r); g.quadraticCurveTo(x + tw, y + bh, x + tw - r, y + bh);
+  g.lineTo(W / 2 + 34, y + bh); g.lineTo(W / 2 - 6, H - 8); g.lineTo(W / 2 - 22, y + bh); // the tail
+  g.lineTo(x + r, y + bh); g.quadraticCurveTo(x, y + bh, x, y + bh - r);
+  g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y);
+  g.closePath();
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.save(); g.translate(6, 8); g.fill(); g.restore();
+  g.fillStyle = '#ffffff'; g.fill();
+  g.lineWidth = 12; g.strokeStyle = '#1a1022'; g.stroke();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 10; g.strokeStyle = '#4a0000'; g.fillStyle = '#ff2a1a';
+  g.strokeText(text, W / 2, y + bh / 2 + 4); g.fillText(text, W / 2, y + bh / 2 + 4);
+}
+
 export class CountryGuard {
   // x, z: where it lies; facing: which way its head points while it sleeps (0 = +z).
   constructor(scene, { x, z, facing = 0, country = 'germany', costume = 'alpine', scale = 2 }) {
@@ -186,6 +211,39 @@ export class CountryGuard {
     this.root.add(this.zzz);
     this.t = Math.random() * 10;
     this.pose(0);
+  }
+
+  // Shout a line: a speech bubble pops up over its head (and the voice says it, see EggHunt).
+  say(text, secs = 2.2) {
+    if (!this.bubble) {
+      const c = document.createElement('canvas');
+      c.width = 1024; c.height = 260;
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false }));
+      this.bubble.renderOrder = 20;
+      this.bubble.userData.canvas = c;
+      this.root.add(this.bubble);
+    }
+    drawBubble(this.bubble.userData.canvas, text);
+    this.bubble.material.map.needsUpdate = true;
+    this.bubble.visible = true;
+    this.sayT = 0;
+    this.sayFor = secs;
+  }
+
+  // the bubble pops in with a bounce, wobbles a little, and fades away
+  updateBubble(dt) {
+    const b = this.bubble;
+    if (!b?.visible) return;
+    this.sayT += dt;
+    const k = this.sayT, pop = k < 0.18 ? 0.4 + 0.75 * (k / 0.18) : 1 + 0.15 * Math.exp(-(k - 0.18) * 9) * Math.cos((k - 0.18) * 30);
+    const w = 10 * pop;
+    b.scale.set(w, (w * 260) / 1024, 1);
+    b.position.set(0, this.headTop + 4.9 + Math.sin(k * 7) * 0.15, 0);
+    b.material.rotation = Math.sin(k * 9) * 0.03;
+    b.material.opacity = k > this.sayFor - 0.3 ? Math.max(0, (this.sayFor - k) / 0.3) : 1;
+    if (k >= this.sayFor) b.visible = false;
   }
 
   // Woken by a thief: it turns red with rage (a red glow over all of it and a red "!" over its head),
@@ -230,6 +288,7 @@ export class CountryGuard {
       this.bang.position.set(0, this.headTop + 2.2 + Math.abs(Math.sin(this.t * 6)) * 0.5, 0);
       for (const r of this.redMats) r.m.emissiveIntensity = 0.4 + 0.25 * Math.abs(Math.sin(this.t * 5));
     }
+    this.updateBubble(dt);
     this.keeper.update(dt);
   }
 

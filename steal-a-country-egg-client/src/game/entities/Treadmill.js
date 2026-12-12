@@ -274,18 +274,36 @@ export class Treadmill {
     );
     for (let k = 0; k < 3; k++) hits.push([(Math.random() - 0.5) * W * 0.6, DECK_H, (k - 1) * L * 0.3]);
 
-    // ---- lamp posts round it: more with every level, in its mixed colours
+    // ---- lamp posts round it: more with every level, and sturdier too (thicker, taller, a bigger
+    // lantern), dressed in the treadmill's own colours: a stepped base, a pole striped in its two frame
+    // colours, a collar and arm in its trim, the lantern in its glow colours (a glowing strip up the
+    // pole from level 3)
     const posts = 2 + level * 2;
+    const up = (level - 1) / (MILL_MAX - 1);
+    const pt = (0.5 + 0.55 * up) * s, ph = (7 + 2.2 * up) * s, lamp = (1.0 + 0.6 * up) * s;
     for (let i = 0; i < posts; i++) {
       const sd = i % 2 ? 1 : -1;
       const k = Math.floor(i / 2) / Math.max(1, Math.ceil(posts / 2) - 1);
       const x = sd * (W / 2 + 5 * s), z = -L / 2 + k * L;
-      v.box(x, 0, z, 1.1 * s, 0.5, 1.1 * s, '#2a2a34');
-      v.box(x, 0.5, z, 0.45 * s, 7 * s, 0.45 * s, '#3a3a46');
-      v.box(x - sd * 0.6 * s, 7 * s, z, 1.6 * s, 0.3 * s, 0.3 * s, '#3a3a46');
-      glow.box(x - sd * 1.3 * s, 6.1 * s, z, 1.0 * s, 1.0 * s, 1.0 * s, look.glow[i % look.glow.length]);
-      v.box(x - sd * 1.3 * s, 7.1 * s, z, 1.3 * s, 0.25 * s, 1.3 * s, '#2a2a34');
-      hits.push([x - sd * 1.3 * s, 7.3 * s, z]);
+      const gc = look.glow[i % look.glow.length];
+      // the base: two steps, a trim band between
+      v.box(x, 0, z, pt * 3, 0.45 * s, pt * 3, f1);
+      v.box(x, 0.45 * s, z, pt * 3.05, 0.14 * s, pt * 3.05, look.trim);
+      v.box(x, 0.59 * s, z, pt * 2.2, 0.5 * s, pt * 2.2, f2);
+      // the pole, in bands of its two colours
+      const y0 = 1.09 * s, bands = 4, bh = (ph - y0) / bands;
+      for (let n = 0; n < bands; n++) v.box(x, y0 + n * bh, z, pt, bh + 0.01, pt, n % 2 ? f1 : f2);
+      if (level >= 3) for (const fz of [-1, 1]) glow.box(x, y0 + 0.3 * s, z + fz * (pt / 2 + 0.03), pt * 0.3, ph - y0 - 0.8 * s, 0.06, gc);
+      // the collar and the arm reaching in over the belt side
+      v.box(x, ph - 0.1 * s, z, pt * 1.6, 0.35 * s, pt * 1.6, look.trim);
+      v.box(x - sd * 0.7 * s, ph + 0.15 * s, z, 1.6 * s + pt, 0.32 * s * (1 + up), 0.32 * s * (1 + up), look.trim);
+      // the lantern hanging from it: a cap, the glowing light, a little base, a glowing tip on top
+      const lx = x - sd * 1.35 * s;
+      v.box(lx, ph + 0.15 * s + 0.32 * s * (1 + up), z, lamp * 1.35, 0.28 * s, lamp * 1.35, f1);
+      glow.box(lx, ph + 0.15 * s - lamp, z, lamp, lamp, lamp, gc);
+      v.box(lx, ph + 0.15 * s - lamp - 0.2 * s, z, lamp * 1.15, 0.2 * s, lamp * 1.15, f1);
+      glow.box(lx, ph + 0.15 * s + 0.6 * s * (1 + up), z, 0.3 * s, 0.4 * s, 0.3 * s, look.glow[(i + 1) % look.glow.length]);
+      hits.push([lx, ph + 0.9 * s, z]);
     }
     this.root.add(v.mesh({ flat: true }));
     this.root.add(glow.mesh({ flat: true, castShadow: false, material: GLOW_MAT() }));
@@ -326,7 +344,7 @@ export class Treadmill {
     this.smokeStep = -1;
     const R = Math.max(L, W) * 0.55 + 5 * s;
     const shades = ['#0a0a0c', '#5e5e62', '#1a1a1d', '#8a8a8e', '#2e2e32', '#0e0e10', '#6e6c6a'];
-    const up = (level - 1) / (MILL_MAX - 1); // 0 at level 1 .. 1 fully upgraded
+    // (up: 0 at level 1 .. 1 fully upgraded, set with the lamp posts above)
     const N = 32 + level * 4; // more smoke with every level
     for (let i = 0; i < N; i++) {
       const ash = i % 4 === 3; // small pale flakes of ash in among the smoke

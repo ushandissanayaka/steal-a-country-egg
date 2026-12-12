@@ -1,14 +1,16 @@
 // The guide arrows that lead the player to their next goal:
-//   - a trail of chunky 3D chevrons, glowing from green to yellow, flowing along the ground from the
-//     player towards the goal (each lifts and swells as it passes, with a soft glow under it)
+//   - a long trail of chunky 3D chevrons, glowing from green to yellow, flowing along the ground from the
+//     player towards the goal along a walking route round the walls, fences, stalls and trees (see
+//     PathFinder), turning at its corners; the far ones are drawn bigger so the way shows from afar
 //   - over the goal: a big bevelled arrow with a dark outline, bouncing and turning, a halo of light
 //     behind it and a beam of light down to the goal
 //   - on the ground round the goal: a glowing ring with ripples spreading out from it
 // set(target) moves them; set(null) hides them.
 
 import * as THREE from 'three';
+import { findPath } from '../systems/PathFinder.js';
 
-const TRAIL = 8, GAP = 6;
+const TRAIL = 36, GAP = 6;   // up to ~220 units of trail ahead
 const C1 = new THREE.Color('#5ff04a'), C2 = new THREE.Color('#ffe14a');
 
 let glowTex = null;
@@ -99,17 +101,55 @@ export class GuideArrows {
     for (const o of [this.trail, this.marker, this.beam, this.ring, ...this.ripples]) o.traverse((x) => { x.renderOrder = 4; x.frustumCulled = false; });
     this.target = null;
     this.t = 0;
+    this.path = null;   // the walking route: points, and the distance along it to each
+    this.planT = 0;
     this.set(null);
   }
 
   // target: { x, z, y (ground there), h (how high over it the arrow floats), r (ring size) } or null
   set(target) {
+    if (!target) this.path = null;
+    if (!target || !this.target || Math.hypot(target.x - this.target.x, target.z - this.target.z) > 4) this.stale = true; // a new goal: a new route (as soon as one may be worked out)
     this.target = target;
     const on = !!target;
     for (const o of [this.trail, this.marker, this.beam, this.ring, ...this.ripples]) o.visible = on;
   }
 
-  update(dt, from, groundAt) {
+  // the route from (x, z) to the goal, worked out again when the player strays from it (or now and then)
+  plan(from, physics) {
+    const g = this.target;
+    const pts = findPath(physics, from.x, from.z, g.x, g.z);
+    const at = [0];
+    for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+    this.path = { pts, at, gx: g.x, gz: g.z };
+    this.planT = 3; // again every few seconds (things move: other players, the night wall), or sooner if you stray
+    this.coolT = 0.8; // but never more often than this: a route can take a few ms, and running fast you stray all the time
+    this.stale = false;
+  }
+
+  // how far along the route the point nearest (x, z) is, and how far (x, z) is from the route
+  along(x, z) {
+    const { pts, at } = this.path;
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (L * L)));
+      const d = Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
+      if (d < bd) { bd = d; best = at[i] + L * t; }
+    }
+    return { s: best, off: bd };
+  }
+
+  // the point and the heading at distance s along the route
+  pointAt(s) {
+    const { pts, at } = this.path;
+    let i = 0;
+    while (i < pts.length - 2 && at[i + 1] < s) i++;
+    const a = pts[i], b = pts[i + 1], L = (at[i + 1] - at[i]) || 1, t = Math.max(0, Math.min(1, (s - at[i]) / L));
+    return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, yaw: Math.atan2(b.x - a.x, b.z - a.z) };
+  }
+
+  update(dt, from, groundAt, physics) {
     this.t += dt;
     const g = this.target;
     if (!g || !from) return;
@@ -136,24 +176,30 @@ export class GuideArrows {
       rp.scale.setScalar(r * (1 + k * 1.2));
       rp.material.opacity = (1 - k) * 0.7;
     }
-    // the trail: chevrons flowing from just ahead of the player towards the goal
-    const dx = g.x - from.x, dz = g.z - from.z, d = Math.hypot(dx, dz);
+    // the trail: chevrons flowing from just ahead of the player towards the goal, along the route
+    const d = Math.hypot(g.x - from.x, g.z - from.z);
     const near = d < 14;
     this.trail.visible = !near;
     if (near) return;
-    const ux = dx / d, uz = dz / d, yaw = Math.atan2(ux, uz);
+    this.planT -= dt;
+    this.coolT = (this.coolT || 0) - dt;
+    let pos = this.path ? this.along(from.x, from.z) : null;
+    if (!this.path || (this.coolT <= 0 && (this.stale || this.planT <= 0 || pos.off > 9))) { this.plan(from, physics); pos = this.along(from.x, from.z); }
+    const total = this.path.at[this.path.at.length - 1];
     const flow = (t * 1.4) % 1;
-    const len = Math.min(TRAIL, Math.floor((d - 6) / GAP));
+    const len = Math.min(TRAIL, Math.floor((total - pos.s - 6) / GAP));
     this.chevrons.forEach((c, i) => {
       const k = i + flow;
-      const dist = 5 + k * GAP;
+      const ahead = 5 + k * GAP;
       c.holder.visible = i < len;
-      const x = from.x + ux * dist, z = from.z + uz * dist;
+      if (i >= len) return;
+      const q = this.pointAt(pos.s + ahead);
       const fade = Math.min(1, k) * Math.min(1, (len - k) / 1.5);
-      const wave = Math.sin((k / TRAIL) * Math.PI * 2 - t * 6) * 0.5 + 0.5; // a ripple running along the trail
-      c.holder.position.set(x, (groundAt ? groundAt(x, z) : 0) + 0.3 + wave * 0.45, z);
-      c.holder.rotation.y = yaw;
-      c.holder.scale.setScalar(1.55 * (0.9 + wave * 0.2));
+      const wave = Math.sin((k / 8) * Math.PI * 2 - t * 6) * 0.5 + 0.5; // a ripple running along the trail
+      const far = 1 + Math.min(1.2, ahead / 120); // the far ones bigger, so they read from afar
+      c.holder.position.set(q.x, (groundAt ? groundAt(q.x, q.z) : 0) + 0.3 + wave * 0.45, q.z);
+      c.holder.rotation.y = q.yaw;
+      c.holder.scale.setScalar(1.55 * far * (0.9 + wave * 0.2));
       c.m.material.opacity = 0.95 * fade;
       c.m.material.emissiveIntensity = 0.45 + wave * 0.45;
       c.glow.material.opacity = 0.55 * fade;
