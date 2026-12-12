@@ -60,11 +60,12 @@ const state = {
   user: null,
   equipped: {},
   proportions: {},
+  outfitKey: '',
   settings: { ...SETTING_DEFAULTS },
   embedded: false,
 };
 
-const listeners = { user: new Set(), avatar: new Set(), settings: new Set(), event: new Set(), chat: new Set(), adBreak: new Set() };
+const listeners = { user: new Set(), avatar: new Set(), settings: new Set(), event: new Set(), chat: new Set(), adBreak: new Set(), badge: new Set() };
 
 // Leaderboards (shown on the game page and behind Boxity's trophy button). The server submits the
 // scores (see steal-a-country-egg-server/src/game/leaderboardReporter.js, same declarations).
@@ -87,6 +88,10 @@ export const bloxity = {
   get user() { return state.user; },
   get equipped() { return state.equipped; },
   get proportions() { return state.proportions; },
+  // the local player's whole look in one string (every slot, a custom character, proportions)
+  get outfitKey() { return state.outfitKey; },
+  // what other players get sent: the ids, proportions and outfit key (never URLs)
+  look() { return { eq: state.equipped, p: state.proportions, k: state.outfitKey || '' }; },
   get settings() { return state.settings; },
   get embedded() { return state.embedded; },
 
@@ -108,6 +113,7 @@ export const bloxity = {
     S.avatar?.onAvatarChanged?.(() => refreshAvatar());
     S.avatar?.onProportionsChanged?.((p) => {
       state.proportions = { ...(p || {}) };
+      try { state.outfitKey = S.avatar.getOutfitKey?.() || state.outfitKey; } catch {}
       emit('avatar', { equipped: state.equipped, proportions: state.proportions });
     });
 
@@ -121,6 +127,8 @@ export const bloxity = {
 
     S.player?.onEvent?.((event, data) => emit('event', { event, data }));
     S.chat?.onMessage?.((m) => emit('chat', m));
+    // achievements: the server awards them; Boxity shows the popup, the game only plays a fanfare
+    try { S.badges?.onEarned?.((b) => emit('badge', b)); } catch {}
 
     // emotes: Boxity draws the picker; it only appears for games that register, on boot
     try { S.game.registerFeature?.('emotes'); } catch {}
@@ -142,6 +150,7 @@ export const bloxity = {
   onSettings(fn) { listeners.settings.add(fn); fn(state.settings); return () => listeners.settings.delete(fn); },
   onPlayerEvent(fn) { listeners.event.add(fn); return () => listeners.event.delete(fn); },
   onChat(fn) { listeners.chat.add(fn); return () => listeners.chat.delete(fn); },
+  onBadge(fn) { listeners.badge.add(fn); return () => listeners.badge.delete(fn); },
   onAdBreak(fn) { listeners.adBreak.add(fn); return () => listeners.adBreak.delete(fn); },
 
   // Reports the screen now open, for Boxity's screen ads: 'panel' or 'gameplay'.
@@ -267,6 +276,22 @@ export const bloxity = {
     try { return sdk()?.social.getInviteFriendsLink(roomId ? { roomId } : undefined) || location.href; } catch { return location.href; }
   },
 
+  // ---- the character: the platform character kit, custom characters and accessory slots
+  characterKit() { try { return sdk()?.character || null; } catch { return null; } },
+  // a custom uploaded character the avatar wears (local player or from replicated ids), or null
+  async characterFor(eq) {
+    const id = eq?.characterId;
+    if (!id || ['-1', '', 'undefined', 'null'].includes(String(id))) return null;
+    try { return (await sdk()?.avatar?.getCharacterFor?.(eq)) || null; } catch { return null; }
+  },
+  characterAccessoryMatrix(character, bone) {
+    try { return sdk()?.avatar?.characterAccessoryMatrix?.(character, bone) || null; } catch { return null; }
+  },
+  // every bone-attached slot besides hat and back (hair, mask, neck, chest, waist, hand, shoes, and
+  // any slot Boxity adds later), or null without the SDK
+  accessorySlots() { try { return sdk()?.avatar?.getAccessorySlots?.() || null; } catch { return null; } },
+  accessoryUrls(field, id) { try { return sdk()?.avatar?.getAccessoryUrls?.(field, id) || null; } catch { return null; } },
+
   showCustomizer() { try { sdk()?.avatar.showCustomizer(); } catch {} },
   showMenu() { try { sdk()?.portal.showMenu(true); } catch {} },
 
@@ -284,6 +309,7 @@ function refreshAvatar() {
   try {
     state.equipped = { ...(S.avatar.getEquipped() || {}) };
     state.proportions = { ...(S.avatar.getProportions?.() || {}) };
+    state.outfitKey = S.avatar.getOutfitKey?.() || '';
   } catch {
     state.equipped = {};
   }

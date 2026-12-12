@@ -24,6 +24,7 @@ import { QualityManager } from './systems/QualityManager.js';
 import { DayNight } from './systems/DayNight.js';
 import { sound } from './systems/Sound.js';
 import { removeBootScreen } from '../ui/boot.js';
+import { LandingFx } from './entities/LandingFx.js';
 
 const SUN_OFFSET = new THREE.Vector3(60, 110, 40);
 
@@ -99,9 +100,12 @@ export class Game {
     this.player = new LocalPlayer({
       name: bloxity.displayName?.() || 'Player',
       x: PLAZA.spawn.x, z: PLAZA.spawn.z,
-      equipped: bloxity.equipped, proportions: bloxity.proportions, skinUrl: bloxity.skinTextureUrl?.(),
+      equipped: bloxity.equipped, proportions: bloxity.proportions, skinUrl: bloxity.skinTextureUrl?.(), outfitKey: bloxity.outfitKey,
     });
     scene.add(this.player.root);
+    // a burst of magic on the ground wherever you land after a jump
+    this.landingFx = new LandingFx(scene);
+    this.player.onLand = (pos, power) => this.landingFx.spawn(pos.x, pos.y, pos.z, power);
     await this.player.avatar.ready?.catch?.(() => {});
 
     // ?at=x,z&yaw=&pitch=&dist= starts the player and camera somewhere else (for checking the world)
@@ -115,7 +119,7 @@ export class Game {
     if (q.has('dist')) this.cameraCtl.distance = this.cameraCtl.targetDistance = Number(q.get('dist'));
     // ?dn=12 puts the next day/night change 12 seconds away (&night=1: during the night)
     if (q.has('dn')) this.dayNight.devShift(Number(q.get('dn')), q.get('night') === '1');
-    if (q.has('dn')) window.__game = this; // testing: the game, for the console
+    if (q.has('dn')) { window.__game = this; window.__sound = sound; } // testing: the game and its sound, for the console
     if (q.has('board')) this.openUpgrade(this.world.pens.signs[Number(q.get('board'))]); // ?board=n opens a board's window
     this.hunt = new EggHunt(this);
     this.hunt.syncBag();
@@ -143,10 +147,17 @@ export class Game {
       const gems = await bloxity.gemsBalance();
       this.ui.set({ profile: { ...this.ui.get().profile, gems: gems ?? 0 } });
     });
-    bloxity.onAvatar(refreshProfile);
+    // a new look or body shape (changed in Bloxity's customizer while playing): redrawn at once
+    bloxity.onAvatar(() => {
+      refreshProfile();
+      this.player.avatar.setLook({ equipped: bloxity.equipped, proportions: bloxity.proportions, outfitKey: bloxity.outfitKey, skinUrl: bloxity.skinTextureUrl?.() })
+        .catch((err) => console.warn('[avatar] look update failed', err));
+    });
     bloxity.onSettings(refreshProfile);
     // Boxity ad breaks (it may run one at any time): the game pauses until it ends
-    bloxity.onAdBreak((on) => { this.paused = on; });
+    bloxity.onAdBreak((on) => { this.paused = on; sound.setPaused?.(on); });
+    // an achievement earned (Boxity shows its popup): a fanfare
+    bloxity.onBadge((b) => sound.fanfare?.(b?.rarity));
 
     // clicks on the world: the frame's upgrade board, or placing a pet in your frame
     renderer.domElement.addEventListener('pointerup', this.onClick);
@@ -225,7 +236,7 @@ export class Game {
       return {
         kind, pen, level, max: level >= MAX_FRAME_LEVEL, maxLevel: MAX_FRAME_LEVEL,
         title: 'Upgrade Frame',
-        perk: level >= MAX_FRAME_LEVEL ? 'Your frame is fully upgraded!' : `Holds ${slots} → ${slots + FRAME_SLOTS} pets, rises to ${FRAME_LEVELS[level + 1].steps} steps with new colours`,
+        perk: level >= MAX_FRAME_LEVEL ? 'Your frame is fully upgraded!' : `Holds ${slots} → ${slots + FRAME_SLOTS} countries, rises to ${FRAME_LEVELS[level + 1].steps} steps with new colours`,
         cost: FRAME_PRICES[level] || 0,
       };
     }
@@ -293,7 +304,7 @@ export class Game {
       } else {
         this.levels.pen[pen] = u.level + 1;
         h.applyLevels();
-        h.toast(`Frame Level ${u.level + 1}! It now holds ${h.capacity()} pets.`, '#8cff5a');
+        h.toast(`Frame Level ${u.level + 1}! It now holds ${h.capacity()} countries.`, '#8cff5a');
       }
       sound.coins(10);
       // pop the player up onto the new floor if they were standing in the frame
@@ -386,6 +397,7 @@ export class Game {
     this.input.update();
 
     this.player.update(dt, this.input, this.cameraCtl.yaw, this.physics, this.world);
+    this.landingFx.update(dt);
     const focus = this.player.root.position.clone();
     focus.y += 3.4 + (this.player.rideHeight || 0);
     this.cameraCtl.update(dt, focus, this.input.cameraTurn(false), this.input.cameraPitch());
@@ -450,6 +462,7 @@ export class Game {
     this.input?.dispose();
     this.player?.dispose();
     this.renderer?.dispose();
+    try { this.renderer?.forceContextLoss(); } catch {} // free the WebGL context now (browsers allow only a few)
     this.renderer?.domElement.remove();
   }
 }

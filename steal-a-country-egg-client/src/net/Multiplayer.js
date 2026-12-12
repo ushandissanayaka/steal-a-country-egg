@@ -5,7 +5,7 @@
 // Without a server it falls back to saving in this browser, so the game always keeps your progress.
 
 import * as THREE from 'three';
-import { joinGame } from './connection.js';
+import { joinGame, reconnect } from './connection.js';
 import { bloxity } from '../bloxity/bloxity.js';
 import { BloxityAvatar } from '../game/entities/BloxityAvatar.js';
 import { createNameTag } from '../game/entities/NameTag.js';
@@ -14,6 +14,15 @@ import { makeTextPlane } from '../game/util/canvasText.js';
 import { TrailFx as AuraFx } from '../game/entities/Trail.js';
 import { AURA_BY_ID } from '../game/systems/shopData.js';
 import { makeEggMesh } from '../game/entities/EggSpawner.js';
+
+// another player's look as they sent it: { eq: equipped ids, p: proportions, k: outfit key } (older
+// clients sent the equipped ids alone)
+function parseLook(str) {
+  let v = {};
+  try { v = JSON.parse(str || '{}') || {}; } catch {}
+  if (v && typeof v.eq === 'object') return { equipped: v.eq || {}, proportions: v.p || {}, outfitKey: typeof v.k === 'string' ? v.k : '' };
+  return { equipped: v || {}, proportions: {}, outfitKey: '' };
+}
 import { ZONE_EGGS } from '../shared/gameData.js';
 import { buildBat, buildTrap } from '../game/entities/Weapons.js';
 
@@ -30,14 +39,28 @@ export class Multiplayer {
     this.lastShow = {};
     window.addEventListener('beforeunload', () => this.save());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
+    // signing in (or out) while playing: save, then join the SAME room again with the new identity, so
+    // the server saves to the right account (and friends in this room stay together)
+    this.userId = bloxity.user?._id || null;
+    bloxity.onUser((u) => {
+      const id = u?._id || null;
+      if (id === this.userId) return;
+      this.userId = id;
+      if (!this.room) return;
+      // the progress so far is saved where it belongs, then the server checks the new identity and
+      // switches to it in place: same room, same frame, nobody is moved
+      this.save();
+      try { this.room.send('auth', { token: bloxity.token(), guestKey: bloxity.guestKey(), name: bloxity.displayName() }); } catch {}
+    });
   }
 
-  async start() {
+  async start(roomId = null) {
     try {
       const room = await joinGame({
         token: bloxity.token(), guestKey: bloxity.guestKey(),
-        name: bloxity.displayName(), pfp: bloxity.pfp(), look: JSON.stringify(bloxity.equipped || {}),
-      });
+        name: bloxity.displayName(), pfp: bloxity.pfp(), look: JSON.stringify(bloxity.look()),
+        ...(Number.isInteger(this.plot) ? { plot: this.plot } : {}), // the same frame as before, if it is free
+      }, roomId);
       this.attach(room);
     } catch (err) {
       console.warn('[net] playing offline:', err?.message || err);
@@ -46,13 +69,23 @@ export class Multiplayer {
   }
 
   offline() {
-    let data = null;
-    try { data = JSON.parse(localStorage.getItem(LOCAL_SAVE) || 'null'); } catch {}
-    this.game.hunt.loadProfile(data);
+    this.game.hunt.loadProfile(this.localSave(true));
   }
 
-  attach(room) {
+  // whose progress this browser is playing (an account, or this browser's guest)
+  owner() { return bloxity.user?._id ? `u:${bloxity.user._id}` : 'guest'; }
+
+  // the copy of the progress kept in this browser; anyOwner: also another identity's (offline play)
+  localSave(anyOwner = false) {
+    let data = null;
+    try { data = JSON.parse(localStorage.getItem(LOCAL_SAVE) || 'null'); } catch {}
+    if (!data || (!anyOwner && data.owner && data.owner !== this.owner())) return null;
+    return data;
+  }
+
+  attach(room, resumed = false) {
     this.room = room;
+    if (resumed) this.lastShow = {}; // send what others see again
     bloxity.updateRoom(room.roomId);
     // shared hatched pets: anyone may steal one; the first claim wins
     room.onMessage('wild', (p) => { if (p && p.id) this.game.hunt?.onWild(p, p.by === room.sessionId); });
@@ -66,26 +99,43 @@ export class Multiplayer {
     room.onMessage('sprung', (m) => { if (m) this.game.tools?.onSprung(m); });
     room.onMessage('clock', (ms) => { if (typeof ms === 'number') this.game.dayNight?.setServerNow(ms + (this.game.quality?.ping || 0) / 2); }); // the server's time: day and night match for everyone
     room.onMessage('pong', (t) => { if (typeof t === 'number') this.game.quality?.setPing(performance.now() - t); });
-    room.onMessage('welcome', ({ plot, profile }) => {
+    // Bloxity events: the live knob values (reward multipliers) from the server
+    room.onMessage('events', ({ knobs } = {}) => { this.game.eventKnobs = knobs && typeof knobs === 'object' ? knobs : {}; });
+    room.onMessage('welcome', ({ plot, profile, reauth }) => {
       const hunt = this.game.hunt;
-      hunt.setPen(plot);
+      this.plot = plot;
+      if (!reauth) hunt.setPen(plot);
       this.lastShow = {};
       this.game.tools?.refreshHand(); // others see what is in your hand
-      if (profile) hunt.loadProfile(profile);
-      else this.offline(); // a new player here: anything saved in this browser before comes along
+      // the newer of the server's save and this browser's (a connection lost between two saves)
+      const local = this.localSave();
+      if (profile && local && (local.savedAt || 0) > (profile.savedAt || 0) + 1000) { hunt.loadProfile(local); this.save(); }
+      else if (profile) hunt.loadProfile(profile);
+      else if (!reauth) this.offline(); // a new player here: anything saved in this browser before comes along
     });
-    room.onLeave((code) => {
+    room.onLeave(async (code) => {
+      if (this.room !== room) return;
       this.room = null;
+      const consented = code === 1000 || code === 4000;
+      if (!consented) {
+        // lost the connection: back into the SAME room, frame and everything (the server waits for us)
+        this.game.ui?.set({ reconnecting: true });
+        const back = await reconnect(room);
+        this.game.ui?.set({ reconnecting: false });
+        if (back) { console.info('[net] reconnected to the same room'); this.attach(back, true); return; }
+      }
       for (const id of [...this.others.keys()]) this.remove(id);
       for (const id of [...(this.game.tools?.traps.keys() || [])]) this.game.tools.onTrapGone({ id });
-      if (code > 1000) setTimeout(() => this.start(), 1500); // unexpected: find a server again
+      // the room is gone (a server restart): the same room id if it still exists, else a new room,
+      // asking for the same frame
+      if (!consented) setTimeout(() => this.start(room.roomId), 800);
     });
   }
 
   save() {
     const data = this.game.hunt?.snapshot();
     if (!data) return;
-    try { localStorage.setItem(LOCAL_SAVE, JSON.stringify(data)); } catch {}
+    try { localStorage.setItem(LOCAL_SAVE, JSON.stringify({ ...data, owner: this.owner() })); } catch {}
     try { this.room?.send('save', data); } catch {}
   }
 
@@ -117,7 +167,7 @@ export class Multiplayer {
       this.show({
         ride: hunt.riding ? JSON.stringify({ name: hunt.riding.pet.name, scale: +hunt.riding.scale.toFixed(2) }) : '',
         pets: JSON.stringify(hunt.placed.map((q) => ({ name: q.pet.name, scale: +q.mesh.scale.x.toFixed(2), x: Math.round(q.mesh.position.x), z: Math.round(q.mesh.position.z) }))),
-        look: JSON.stringify(bloxity.equipped || {}),
+        look: JSON.stringify(bloxity.look()),
         name: bloxity.displayName(), pfp: bloxity.pfp(),
         penLevel: this.game.levels.pen[hunt.penIndex] || 1,
         gear: hunt.aura || '', // the aura you wear
@@ -138,9 +188,8 @@ export class Multiplayer {
 
   add(id, st) {
     const scene = this.game.scene;
-    let look = {};
-    try { look = JSON.parse(st.look || '{}'); } catch {}
-    const avatar = new BloxityAvatar({ equipped: look, skinUrl: bloxity.skinTextureUrlFor(look) });
+    const look = parseLook(st.look);
+    const avatar = new BloxityAvatar({ equipped: look.equipped, proportions: look.proportions, outfitKey: look.outfitKey, skinUrl: bloxity.skinTextureUrlFor(look.equipped) });
     const root = new THREE.Group();
     root.add(avatar.root);
     root.position.set(st.x, st.y, st.z);
@@ -148,7 +197,7 @@ export class Multiplayer {
     tag.position.y = 5.9;
     root.add(tag);
     scene.add(root);
-    const o = { id, root, avatar, tag, name: st.name, ride: '', rideMesh: null, pets: '', petMeshes: [], plot: -1, penLabel: null };
+    const o = { id, root, avatar, lookStr: st.look, tag, name: st.name, ride: '', rideMesh: null, pets: '', petMeshes: [], plot: -1, penLabel: null };
     this.others.set(id, o);
     bloxity.playerInRoom(st.name);
     return o;
@@ -168,6 +217,12 @@ export class Multiplayer {
     const q = this.game.quality?.settings, me = this.game.player?.root.position;
     const dist = me ? Math.hypot(o.root.position.x - me.x, o.root.position.z - me.z) : 0;
     o.root.visible = dist < (q?.far ?? 3000) * 0.85;
+    // they changed their look (or body shape): redraw it
+    if (st.look !== o.lookStr) {
+      o.lookStr = st.look;
+      const look = parseLook(st.look);
+      o.avatar.setLook({ ...look, skinUrl: bloxity.skinTextureUrlFor(look.equipped) }).catch(() => {});
+    }
     o.animDt = (o.animDt || 0) + dt;
     o.skip = ((o.skip || 0) + 1) % 3;
     const animNow = o.root.visible && (dist < (q?.animNear ?? 400) || o.skip === 0);

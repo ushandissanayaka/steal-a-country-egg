@@ -30,6 +30,15 @@ export const FRAME_SLOTS = 2; // pets each frame level adds
 // Titans: hatch out of Titan Eggs, standing taller than the stage walls. In your frame they stand
 // TITAN_PEN times a normal pet's size.
 export const TITAN_PEN = 4.5;
+// what the protectors shout while they chase you
+const SHOUTS = {
+  start: ['STOP, THIEF!', 'HEY! STOP!', 'STOP RIGHT THERE!', 'GIVE THAT BACK!'],
+  chase: ['COME BACK HERE!', 'STOP!', 'YOU CAN\'T ESCAPE!', 'STOP, THIEF!', 'DROP IT!', 'GET BACK HERE!'],
+  close: ['I\'VE GOT YOU NOW!', 'STOP!', 'GIVE IT BACK!', 'ALMOST GOT YOU!'],
+  lunge: ['GOTCHA!', 'HYAAH!'],
+  caught: ['GOTCHA!', 'HA! GOT YOU!', 'NOT SO FAST!'],
+  escaped: ['NEXT TIME, THIEF!', 'GRRR... NEXT TIME!', 'I\'LL GET YOU NEXT TIME!'],
+};
 const penScale = (item) => (item.titan ? TITAN_PEN : item.pet?.species === 'ball' ? Math.min(item.scale, 3.6) : Math.min(item.scale, 1.8));
 // An egg hatches in your frame HATCH_SECS after you put it down.
 export const HATCH_SECS = 30;
@@ -154,7 +163,7 @@ export class EggHunt {
       strength: this.stats.strength, cash: this.stats.cash,
       passes: { ...this.passes }, potions: { ...this.potions }, dumbbell: this.dumbbell, slotsBought: this.slotsBought,
       penLevel: this.game.levels.pen[this.penIndex] || 1, millLevel: this.millLevel,
-      auras: [...this.auras], aura: this.aura, tutorial: this.tutorial, bats: [...this.bats], bat: this.bat,
+      auras: [...this.auras], aura: this.aura, tutorial: this.tutorial, stolen: this.stolen || 0, bats: [...this.bats], bat: this.bat,
       codesUsed: [...this.codesUsed], index, zoneClaimed: { ...this.zoneClaimed },
       income: this.stats.income, savedAt: Date.now(),
       gifts: { start: this.gifts.start, secs: this.gifts.secs, claimed: [...this.gifts.claimed] },
@@ -187,6 +196,7 @@ export class EggHunt {
     this.applyGear();
     // the tutorial carries on where it was (players from before it existed, with pets placed, skip it)
     this.tutorial = Number.isFinite(d.tutorial) ? d.tutorial : (d.placed?.length ? TUTORIAL_DONE : 0);
+    this.stolen = Number(d.stolen) || 0; // eggs stolen all-time (the server awards the achievements from it)
     this.index = {};
     for (const [k, r] of Object.entries(d.index || {})) if (PET_BY_NAME[k]) this.index[k] = { ...r };
     this.zoneClaimed = { ...(d.zoneClaimed || {}) };
@@ -293,14 +303,16 @@ export class EggHunt {
       if (!g.hunted) g.home = g.pos.clone();
       g.hunted = true;
       g.setAngry?.(true);
-      this.chase = { g, zoneId: zone.id, power, strong, attackT: 0, struck: false };
-      sound.roar(titan ? 1.5 : 1);
+      this.chase = { g, zoneId: zone.id, power, strong, attackT: 0, struck: false, roarT: 2.4 };
+      this.shout(g, 'start');
     }
     this.toast(strong ? 'The protector woke up! RUN to the Safe Zone!' : `Too weak (💪 ${formatMoney(power).slice(1)} needed)! RUN!`, strong ? '#ffd23a' : '#ff6a5a');
   }
 
   // Into the Safe Zone with a stolen egg: confetti everywhere, the protector gives up.
   celebrate(c) {
+    this.stolen = (this.stolen || 0) + 1;
+    if (this.chase) this.shout(this.chase.g, 'escaped', Math.hypot(this.chase.g.pos.x - this.pos.x, this.chase.g.pos.z - this.pos.z));
     this.endChase();
     sound.coins(16);
     const p = this.pos;
@@ -599,8 +611,8 @@ export class EggHunt {
       this.returning = this.returning.filter((r) => r.g !== g);
       if (!g.hunted) g.home = g.pos.clone();
       g.hunted = true;
-      this.chase = { g, zoneId: w.zone.id, power: w.power, strong, attackT: 0, struck: false };
-      sound.roar(w.titan ? 1.5 : 1); // the guardian roars behind you as it comes after you
+      this.chase = { g, zoneId: w.zone.id, power: w.power, strong, attackT: 0, struck: false, roarT: 2.4 };
+      this.shout(g, 'start'); // the protector shouts after you as it comes running
     }
     this.toast(strong ? `You're strong enough! Ride to the Safe Zone!` : `Too weak (💪 ${w.power} needed)! Run!`, strong ? '#8cff5a' : '#ff6a5a');
   }
@@ -663,6 +675,19 @@ export class EggHunt {
     return best;
   }
 
+  // A protector shouts at you: the words in a speech bubble over its head, and its voice (quieter
+  // and skipped when it is far away). Monsters that cannot talk roar instead.
+  shout(g, kind, dist = 0) {
+    if (!g) return;
+    if (!g.say) { if (kind !== 'caught' && kind !== 'escaped') sound.roar(kind === 'lunge' ? 1.4 : 1); return; }
+    const list = SHOUTS[kind] || SHOUTS.chase;
+    let line = list[Math.floor(Math.random() * list.length)];
+    if (line === this.lastShout && list.length > 1) line = list[(list.indexOf(line) + 1) % list.length];
+    this.lastShout = line;
+    g.say(line, kind === 'escaped' ? 3 : 2.2);
+    if (dist < 150) sound.speak(line, { pitch: kind === 'caught' || kind === 'escaped' ? 0.45 : 0.6, rate: kind === 'start' || kind === 'lunge' ? 1.25 : 1.15 });
+  }
+
   endChase() {
     if (!this.chase) return;
     this.chase.g.setAngry?.(false);
@@ -713,25 +738,31 @@ export class EggHunt {
       const speed = base * (c.strong ? 0.72 : 1.3) * (this.player.slow ? 0.5 : 1);
       const d = Math.hypot(g.pos.x - this.pos.x, g.pos.z - this.pos.z);
       const reach = 8 + 3.2 * (g.root.scale.x || 1);
-      // it keeps roaring behind you all through the chase (louder up close)
-      c.roarT = (c.roarT ?? 4) - dt;
-      if (c.roarT <= 0) { c.roarT = 3.5 + Math.random() * 1.5; sound.roar(d < reach * 2 ? 1.3 : 1); }
+      // it keeps shouting after you all through the chase
+      c.roarT = (c.roarT ?? 2.4) - dt;
+      if (c.roarT <= 0) { c.roarT = 2.8 + Math.random() * 1.6; this.shout(g, d < reach * 2.5 ? 'close' : 'chase', d); }
       if (c.attackT > 0) {
         c.attackT += dt / 0.9;
         this.setStrike(g, c.attackT);
+        // the blow lands at the top of the swing: anyone still within reach is smashed to pieces. Too
+        // weak for this stage, you can't outrun it; strong enough, you only get away if you keep running.
         if (!c.struck && c.attackT > 0.45) {
           c.struck = true;
-          if (d < reach * 1.5) this.caught(g);
+          if (d < reach * (c.strong ? 1.4 : 2)) this.caught(g);
         }
         if (c.attackT >= 1) { c.attackT = 0; c.struck = false; this.setStrike(g, 0); }
-        this.driveGuardian(g, dt, time, this.pos, speed * 0.3, 'chase');
+        // it throws itself forward with the swing (it used to stop dead, so the blow never reached you)
+        this.driveGuardian(g, dt, time, this.pos, speed * (c.strong ? 1 : 1.5), 'chase');
       } else {
-        this.driveGuardian(g, dt, time, this.pos, d < reach * 0.8 ? 0 : speed, 'chase');
-        if (!c.strong && d < reach) { c.attackT = 0.001; c.struck = false; sound.roar(1.4); } // it lunges
+        this.driveGuardian(g, dt, time, this.pos, d < reach * 0.6 ? 0 : speed, 'chase');
+        // within reach it swings, weak or strong: strong players are safe only while they outrun it,
+        // stop (or slow down) and it catches up and smashes you
+        if (d < reach) { c.attackT = 0.001; c.struck = false; this.shout(g, 'lunge', d); }
       }
       this.kickUpDust(g, dt, Math.min(1, g.speed / 10));
       this.push({ chased: true });
     } else this.push({ chased: false });
+    sound.setChase(!!c); // the music races while you are chased
     // guardians walking back home after a chase
     this.returning = this.returning.filter((r) => {
       const g = r.g, home = g.home || g.pos;
@@ -771,7 +802,10 @@ export class EggHunt {
     const p = this.pos, av = this.player.avatar.root;
     av.visible = false;
     this.player.tag && (this.player.tag.visible = false);
-    const cols = ['#f2c79a', '#5ab83a', '#3a6ad8', '#2a2a3a', '#e8b98a', '#ffffff'];
+    // the blocks take the colours of your own character (skin, clothes, hair), so it is really you breaking apart
+    const seen = new Set();
+    av.traverse((o) => { const m = o.isMesh && (Array.isArray(o.material) ? o.material[0] : o.material); if (m?.color && seen.size < 12) seen.add('#' + m.color.getHexString()); });
+    const cols = seen.size >= 3 ? [...seen] : ['#f2c79a', '#5ab83a', '#3a6ad8', '#2a2a3a', '#e8b98a', '#ffffff'];
     for (let k = 0; k < 34; k++) {
       const s = 0.45 + Math.random() * 0.6;
       const m = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), new THREE.MeshLambertMaterial({ color: cols[k % cols.length], transparent: true }));
@@ -810,6 +844,7 @@ export class EggHunt {
 
   // The guardian got you: you fall, the pet runs off, and you get up again where you fell.
   caught(g) {
+    this.shout(g, 'caught');
     const w = this.riding;
     this.riding = null;
     this.player.rideHeight = 0;
@@ -828,7 +863,7 @@ export class EggHunt {
       this.poof(w.mesh.position, w.scale);
     }
     this.endChase();
-    this.toast('You got caught! The pet ran away…', '#ff6a5a');
+    this.toast('The protector caught you! The country ran away…', '#ff6a5a');
   }
 
   // Night falls: out on the track you are taken back to the Starting Place (an egg on your head flies
@@ -844,7 +879,7 @@ export class EggHunt {
       this.titanCam(false);
       this.scene.remove(w.mesh);
       this.poof(w.mesh.position, w.scale);
-      lost = ' The pet ran home.';
+      lost = ' The country ran home.';
     }
     this.endChase();
     this.poof(this.pos, 1);
@@ -1010,7 +1045,7 @@ export class EggHunt {
     } else if (kind === 'strength') {
       const p = STRENGTH_PACKS.find((x) => x.id === id);
       if (!p || !this.pay(p.price)) return;
-      this.gainStrength(p.amount);
+      this.gainStrength(p.amount, false); // bought: not an event reward
       this.toast(`+${formatMoney(p.amount).slice(1)} Strength!`, '#8cff5a');
     } else if (kind === 'money') {
       const p = MONEY_PACKS.find((x) => x.id === id);
@@ -1041,7 +1076,7 @@ export class EggHunt {
     } else if (kind === 'slot') {
       if (!this.pay(slotPrice(this.slotsBought))) return;
       this.slotsBought += 1;
-      this.toast(`Your frame now holds ${this.capacity()} pets!`, '#8cff5a');
+      this.toast(`Your frame now holds ${this.capacity()} countries!`, '#8cff5a');
     }
     this.push({ stats: { ...this.stats } });
     this.syncShop();
@@ -1054,7 +1089,11 @@ export class EggHunt {
   }
   lucky() { return !!this.passes.luck || this.potions.luck > 0; }
   // Strength you are given: doubled by the Strength Multiplier
-  gainStrength(n) { this.stats.strength += n * (this.passes.strength ? 2 : 1); }
+  // Every reward earned in play goes through these two, so a Bloxity event (Double Cash, Double
+  // Strength...) multiplies all of it. The values come from the server (never from the client).
+  eventMult(key) { const v = Number(this.game.eventKnobs?.[key]); return Number.isFinite(v) && v > 0 ? Math.min(10, v) : 1; }
+  earnCash(n) { this.stats.cash += n * this.eventMult('coinsMultiplier'); }
+  gainStrength(n, event = true) { this.stats.strength += n * (this.passes.strength ? 2 : 1) * (event ? this.eventMult('strengthMultiplier') : 1); }
 
   // the furthest stage you have brought a pet back from (at least 1)
   topZone() {
@@ -1093,7 +1132,7 @@ export class EggHunt {
     if (p.once) this.passes[`pack_${id}`] = true;
     const item = this.grantPet(this.petFor(p.pet.zone, p.pet.rarity), p.pet.zone);
     this.boost(p.boost.id, p.boost.mins);
-    this.gainStrength(p.strength);
+    this.gainStrength(p.strength, false); // bought: not an event reward
     this.toast(`${p.title.replace('!', '')}: ${item.pet.name}, ${p.boost.label} and +${formatMoney(p.strength).slice(1)} Strength!`, '#8cff5a');
   }
 
@@ -1144,7 +1183,7 @@ export class EggHunt {
     this.stats.cash += total;
     this.syncBag();
     sound.coins(10);
-    this.toast(`Sold ${sold.length} pet${sold.length > 1 ? 's' : ''} for ${formatMoney(total)}!`, '#8cff5a');
+    this.toast(`Sold ${sold.length} countr${sold.length > 1 ? 'ies' : 'y'} for ${formatMoney(total)}!`, '#8cff5a');
     this.push({ stats: { ...this.stats } });
     this.game.net?.save?.();
   }
@@ -1214,7 +1253,7 @@ export class EggHunt {
     const g = PLAYTIME_GIFTS[i];
     if (!g || this.gifts.claimed.includes(i) || this.gifts.secs < g.at) return;
     this.gifts.claimed.push(i);
-    this.stats.cash += g.cash;
+    this.earnCash(g.cash);
     this.push({ stats: { ...this.stats }, cashPop: { amount: g.cash, at: performance.now() } });
     this.toast(`Playtime Gift: +${formatMoney(g.cash)}!`, '#8cff5a');
     this.syncGifts();
@@ -1278,7 +1317,7 @@ export class EggHunt {
     if (!r || r.claimed) return;
     r.claimed = true;
     const rw = this.indexReward(name);
-    this.stats.cash += rw.cash;
+    this.earnCash(rw.cash);
     this.gainStrength(rw.strength);
     this.toast(`${name}: +${formatMoney(rw.cash)} and +${rw.strength} Strength!`, '#8cff5a');
     this.push({ stats: { ...this.stats } });
@@ -1295,7 +1334,7 @@ export class EggHunt {
     const all = ZONE_PETS[zoneId] || [];
     if (this.zoneClaimed[zoneId] || !all.every((p) => this.index[p.name])) return;
     this.zoneClaimed[zoneId] = true;
-    this.stats.cash += this.zoneReward(zoneId);
+    this.earnCash(this.zoneReward(zoneId));
     const skin = BAT_FOR_ZONE[zoneId];
     if (skin) this.bats.add(skin);
     this.toast(`Zone complete! +${formatMoney(this.zoneReward(zoneId))}${skin ? ` and the ${BAT_SKINS[skin].name}!` : ''}`, '#ffd23a');
@@ -1393,7 +1432,7 @@ export class EggHunt {
     if (this.payT >= 2) {
       this.payT -= 2;
       const pay = 20 * this.cashMult();
-      this.stats.cash += pay;
+      this.earnCash(pay);
       this.push({ cashPop: { amount: pay, at: performance.now() } });
     }
 
@@ -1486,6 +1525,7 @@ export class EggHunt {
       // into the Safe Zone: the pet is collected
       if (p.z > WORLD.lineZ + 2) {
         const w = this.riding;
+        this.stolen = (this.stolen || 0) + 1;
         this.riding = null;
         this.player.rideHeight = 0;
         this.titanCam(false);
@@ -1564,7 +1604,7 @@ export class EggHunt {
       pet.label.position.set(pet.mesh.position.x, pet.mesh.position.y + pet.mesh.userData.back * pet.mesh.scale.x + 3.5, pet.mesh.position.z);
     }
     this.stats.income = income;
-    this.stats.cash += income * dt;
+    this.earnCash(income * dt);
     this.uiT -= dt;
     if (this.uiT <= 0) {
       this.uiT = 0.2;

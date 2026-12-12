@@ -349,6 +349,7 @@ export default function Hud({ onSlowMode, onBuyUpgrade, onCloseUpgrade, onTake, 
       {(ui.riding || ui.chased) && <div className={`danger-edge ${ui.chased ? 'hot' : ''}`} />}
       {ui.smashed && Date.now() - ui.smashed < 1500 && <div className="smash-flash" key={ui.smashed} />}
       {ui.chased && <div className="chased">⚠ THE PROTECTOR IS AWAKE! RUN! ⚠</div>}
+      {ui.reconnecting && <div className="reconnecting" role="status"><i />Reconnecting… your frame is safe</div>}
       <WinBanner win={ui.win} />
       <Opened opened={ui.opened} />
       <Toast toast={ui.toast} />

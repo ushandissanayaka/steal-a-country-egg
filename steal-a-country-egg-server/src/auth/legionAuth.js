@@ -24,6 +24,7 @@ export async function verifyPlayer({ token, guestKey } = {}, sessionId) {
             account: true,
             key: `legion_${user._id}`,
             name: user.displayName || user.username || 'Player',
+            outfitKey: typeof user.outfitKey === 'string' ? user.outfitKey : '', // the platform-verified look
             guestKey: typeof guestKey === 'string' && guestKey.length >= 16 ? `guest_${hash(guestKey)}` : null,
           };
         }

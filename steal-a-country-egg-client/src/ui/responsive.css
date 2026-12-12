@@ -56,3 +56,10 @@ html .popup-wrap .shop2 .card { max-width: 100%; box-sizing: border-box; overflo
 html.touch .slow2 { display: none; } /* the joystick walks slowly when pushed a little */
 /* upright phones: the stats go right under the left buttons, whatever their height */
 html.touch.portrait .hud .hud-stats, html.touch.portrait .hud.v2 .hud-stats { top: calc(var(--top) + (170px + var(--left-h, 300px) + 10px) * var(--ui)); }
+
+/* the connection dropped: a small note while the game gets back into the same room */
+.hud .reconnecting { position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 40;
+  display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-radius: 999px; background: rgba(16, 19, 28, 0.86);
+  color: #fff; font: 700 14px 'Montserrat', 'Fredoka', system-ui, sans-serif; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); pointer-events: none; white-space: nowrap; }
+.hud .reconnecting i { width: 14px; height: 14px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.25); border-top-color: #9be15d; animation: recon-spin 0.8s linear infinite; }
+@keyframes recon-spin { to { transform: rotate(360deg); } }

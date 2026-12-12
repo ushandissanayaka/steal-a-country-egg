@@ -56,7 +56,7 @@ env:
   SERVER_DIR: steal-a-country-egg-server
   CLIENT_DIR: steal-a-country-egg-client
   ROOM_SIZE: 7        # players per room (StartingPlaceRoom.maxClients = one per frame)
-  MAX_REPLICAS: 5     # most server pods Legion may run at once
+  MAX_REPLICAS: 20    # most server pods Legion may run at once (Bloxity adds/removes pods by load)
 
 jobs:
   # Which platforms this run deploys to: prod (always) and staging (when its token is set), or the one
