@@ -343,6 +343,37 @@ export class EggHunt {
     return true;
   }
 
+  // Batted with an egg on your head: it flies off onto the head of the player who hit you (toId).
+  giveCarry(toId, name) {
+    const c = this.clearCarry();
+    if (!c) return false;
+    this.endChase();
+    this.poof(c.mesh.position, 0.5);
+    this.game.net?.giveEgg?.(toId, { k: c.kind.id, z: c.zone.id, weight: c.weight, money: c.money, power: c.power, wf: c.wf, titan: !!c.titan, x: this.pos.x, y: this.pos.y, zz: this.pos.z });
+    this.toast(`💥 ${name || 'A player'} knocked the egg off your head and stole it!`, '#ff6a5a');
+    return true;
+  }
+
+  // You batted someone carrying an egg: it flies through the air onto YOUR head (and its protector
+  // now chases you). Hands already full: it lands on the ground beside you instead.
+  receiveEgg(m) {
+    const zone = ZONES[m.z - 1];
+    const kind = (ZONE_EGGS[m.z] || []).find((k) => k.id === m.k);
+    if (!zone || !kind) return;
+    const egg = { kind, zone, weight: m.weight, money: m.money, power: m.power, wf: m.wf, titan: !!m.titan };
+    if (this.carry || this.riding || this.player.deadT > 0) {
+      const x = this.pos.x + 4, z = this.pos.z;
+      const w = this.spawnLooseEgg({ ...egg, x, z });
+      this.game.net?.sendHatch?.({ uid: w.uid, drop: true, name: 'egg:' + kind.id, zone: zone.id, egg: 0, titan: egg.titan, scale: 1, money: egg.money, weight: egg.weight, power: egg.power, x, z });
+      return;
+    }
+    const c = this.carryEgg(egg);
+    c.flyFrom = new THREE.Vector3(m.x, (m.y || 0) + 5.7, m.zz);
+    c.flyT = 0;
+    sound.coin?.();
+    this.toast(`🥚 You stole the ${kind.name}! RUN to the Safe Zone!`, '#8cff5a');
+  }
+
   // An egg lying on the ground (knocked off someone's head): hold E to grab it.
   spawnLooseEgg({ kind, zone, weight, money, power, wf = 0.5, titan = false, x, z, netId = null, remote = false }) {
     const mesh = makeEggMesh(kind);
@@ -850,6 +881,7 @@ export class EggHunt {
     this.player.rideHeight = 0;
     this.titanCam(false);
     this.player.deadT = 2.4;
+    this.player.body.vel.set(0, 0, 0); // smashed where you stand (no sliding off in pieces)
     this.shatter();
     if (this.carry) { // the egg flies back to its nest (it grows back there)
       this.poof(this.carry.mesh.position, 0.6);
@@ -1511,6 +1543,15 @@ export class EggHunt {
       const c = this.carry, r = this.player.root.position;
       c.mesh.position.set(r.x, r.y + 5.7 + Math.abs(Math.sin((this.player.avatar.walkPhase || 0) * 2)) * 0.15, r.z);
       c.mesh.rotation.y = this.player.ry;
+      // just stolen off someone's head: it sails over in an arc, spinning, and drops onto yours
+      if (c.flyFrom && c.flyT < 1) {
+        c.flyT = Math.min(1, c.flyT + dt / 0.5);
+        const e = 1 - (1 - c.flyT) ** 3;
+        c.mesh.position.lerpVectors(c.flyFrom, c.mesh.position, e);
+        c.mesh.position.y += Math.sin(c.flyT * Math.PI) * 7;
+        c.mesh.rotation.y += (1 - c.flyT) * 12;
+        if (c.flyT >= 1) { c.flyFrom = null; this.poof(c.mesh.position, 0.4); }
+      }
       if (!c.safe && p.z > WORLD.lineZ + 2) { c.safe = true; this.celebrate(c); }
     }
     this.updateIncubating(dt);

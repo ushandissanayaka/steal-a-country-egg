@@ -151,7 +151,7 @@ export class Tools {
     if (!target) { if (by === myId) this.whiff(); return; }
     const near = Math.hypot(x - this.player.root.position.x, z - this.player.root.position.z) < 80;
     if (near) sound.hit?.(1.4);
-    if (target === myId) this.gotHit(x, z, power, net?.others.get(by)?.name);
+    if (target === myId) this.gotHit(x, z, power, net?.others.get(by)?.name, by);
     else {
       const o = net?.others.get(target);
       if (o) this.hunt?.poof?.(o.root.position, 0.6);
@@ -159,17 +159,23 @@ export class Tools {
     }
   }
 
-  // Someone batted you: you fly back and fall flat, and the pet you were riding drops.
-  gotHit(fromX, fromZ, power, name) {
-    const p = this.player.body;
+  // Someone batted you: you fly back and fall flat, and the pet you were riding drops. With an egg on
+  // your head, the egg flies over onto the head of the player who hit you (if their hands are free),
+  // and you are sent flying, spinning, much further.
+  gotHit(fromX, fromZ, power, name, by) {
+    const p = this.player.body, hunt = this.hunt;
+    const them = by ? this.game.net?.stateOf(by) : null;
+    const stolen = !!(hunt?.carry && them && !them.carry && !them.ride && hunt.giveCarry(by, name));
+    const dropped = stolen || hunt?.dropRide?.(fromX, fromZ);
     const dx = p.pos.x - fromX, dz = p.pos.z - fromZ, d = Math.hypot(dx, dz) || 1;
-    p.vel.x = (dx / d) * 30 * power;
-    p.vel.z = (dz / d) * 30 * power;
-    p.vel.y = 18;
+    const push = (stolen ? 46 : 30) * power;
+    p.vel.x = (dx / d) * push;
+    p.vel.z = (dz / d) * push;
+    p.vel.y = stolen ? 30 : 18;
     p.grounded = false;
-    const dropped = this.hunt?.dropRide?.(fromX, fromZ);
-    this.player.deadT = 1.6;
-    this.hunt.toast(dropped ? `💥 ${name || 'A player'} hit you! You dropped your pet!` : `💥 ${name || 'A player'} hit you with a bat!`, '#ff6a5a');
+    this.player.deadT = stolen ? 2 : 1.6;
+    if (stolen) { this.player.spinT = 0.9; hunt.poof?.(p.pos, 0.8); }
+    if (!stolen) hunt.toast(dropped ? `💥 ${name || 'A player'} hit you! You dropped your pet!` : `💥 ${name || 'A player'} hit you with a bat!`, '#ff6a5a');
   }
 
   // ------------------------------------------------------------------ every frame

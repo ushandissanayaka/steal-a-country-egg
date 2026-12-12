@@ -94,6 +94,7 @@ export class Multiplayer {
     room.onMessage('leaders', (m) => { if (m) { this.game.leaders = m; this.game.leadersAt = performance.now(); this.game.refreshLeaderboards(true); } });
     // the bat and the traps (see Tools.js)
     room.onMessage('swing', (m) => { if (m) this.game.tools?.onSwing(m); });
+    room.onMessage('getEgg', (m) => { if (m) this.game.hunt?.receiveEgg(m); }); // you batted someone carrying an egg: it is yours now
     room.onMessage('trap', (m) => { if (m) this.game.tools?.onTrap(m); });
     room.onMessage('trapGone', (m) => { if (m) this.game.tools?.onTrapGone(m); });
     room.onMessage('sprung', (m) => { if (m) this.game.tools?.onSprung(m); });
@@ -141,6 +142,9 @@ export class Multiplayer {
 
   sendHatch(p) { try { this.room?.send('hatch', p); } catch {} }
   claim(id) { try { this.room?.send('claim', id); } catch {} }
+  giveEgg(to, egg) { try { this.room?.send('giveEgg', { to, ...egg }); } catch {} }
+  // what another player in the room is doing ({ carry, ride, ... } from the room state), or null
+  stateOf(id) { return this.room?.state.players?.get(id) || null; }
 
   // what others see of you, sent only when it changes
   show(patch) {

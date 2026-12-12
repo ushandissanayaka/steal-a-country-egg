@@ -43,6 +43,7 @@ export class StartingPlaceRoom extends Room {
     // A bat swing: everyone sees it; a player in reach of the swing is hit (knocked down, and drops
     // the pet they are riding, for anyone to steal). The server checks the reach and the cool-down.
     this.swungAt = new Map();
+    this.lastHit = new Map(); // victim id -> { by, at }: who may take the egg off their head
     this.onMessage('swing', (client, m) => {
       const me = this.state.players.get(client.sessionId);
       if (!me) return;
@@ -53,7 +54,18 @@ export class StartingPlaceRoom extends Room {
       const target = m && typeof m.target === 'string' ? this.state.players.get(m.target) : null;
       let hit = '';
       if (target && m.target !== client.sessionId && target.z < SAFE_Z && Math.hypot(target.x - me.x, target.z - me.z) <= reach + 2) hit = m.target;
+      if (hit) this.lastHit.set(hit, { by: client.sessionId, at: now });
       this.broadcast('swing', { by: client.sessionId, target: hit, x: me.x, z: me.z, power: Math.min(3, Math.max(1, fin(m?.power) || 1)) });
+    });
+    // Batted with an egg on your head: your client hands the egg to the player who hit you, and it
+    // lands on THEIR head. Only the player who really just hit you can get it.
+    this.onMessage('giveEgg', (client, m) => {
+      const h = this.lastHit.get(client.sessionId);
+      if (!m || !h || h.by !== m.to || Date.now() - h.at > 3000) return;
+      this.lastHit.delete(client.sessionId);
+      const to = this.clients.find((c) => c.sessionId === m.to);
+      if (!to) return;
+      to.send('getEgg', { from: client.sessionId, k: short(m.k, 40), z: fin(m.z), weight: fin(m.weight), money: fin(m.money), power: fin(m.power), wf: fin(m.wf), titan: !!m.titan, x: fin(m.x), y: fin(m.y), zz: fin(m.zz) });
     });
     // Traps: set on the ground out on the track (never in the Starting Place); up to MAX_TRAPS each,
     // gone after TRAP_LIFE. The first other player to step on one is caught by the leg.
