@@ -1,10 +1,9 @@
-// The local player: a Bloxity avatar with a hammer in hand, walking with WASD / the joystick relative
+// The local player: a Bloxity avatar, walking with WASD / the joystick relative
 // to the camera, jumping with Space. Slower while wading through the canal.
 
 import * as THREE from 'three';
 import { BloxityAvatar } from './BloxityAvatar.js';
 import { createNameTag } from './NameTag.js';
-import { createHammerMesh } from './Hammer.js';
 
 const JUMP_VELOCITY = 38;
 const TAG_HEIGHT = 5.9;
@@ -20,7 +19,6 @@ export class LocalPlayer {
     this.avatar = new BloxityAvatar({ equipped, proportions, skinUrl });
     this.root = new THREE.Group();
     this.root.add(this.avatar.root);
-    this.avatar.setTool(createHammerMesh('star'));
     this.setName(name);
     this.body = { pos: new THREE.Vector3(x, 0, z), vel: new THREE.Vector3(), radius: 1.3, grounded: true };
     this.ry = Math.PI; // facing north, towards the track
@@ -29,6 +27,7 @@ export class LocalPlayer {
     this.rideHeight = 0;  // riding a pet: how high its back is
     this.rideSpeed = 34;
     this.deadT = 0;       // caught by a guardian: lying on the ground until it runs out
+    this.frozenT = 0;     // a leg caught in a trap: can't walk until it runs out
     this.root.position.copy(this.body.pos);
   }
 
@@ -39,10 +38,6 @@ export class LocalPlayer {
     this.tag = createNameTag(name);
     this.tag.position.y = TAG_HEIGHT;
     this.root.add(this.tag);
-  }
-
-  swing() {
-    this.avatar.punch();
   }
 
   update(dt, input, cameraYaw, physics, world) {
@@ -61,7 +56,9 @@ export class LocalPlayer {
     }
     this.avatar.root.rotation.x = 0;
     this.avatar.root.position.y = 0;
-    const move = input.moveVector();
+    this.frozenT = Math.max(0, (this.frozenT || 0) - dt);
+    const frozen = this.frozenT > 0;
+    const move = frozen ? { x: 0, y: 0 } : input.moveVector();
     const fx = -Math.sin(cameraYaw), fz = -Math.cos(cameraYaw);
     const rx = Math.cos(cameraYaw), rz = -Math.sin(cameraYaw);
     let wx = fx * move.y + rx * move.x;
@@ -75,7 +72,7 @@ export class LocalPlayer {
     this.body.vel.x += (wx * speed - this.body.vel.x) * k;
     this.body.vel.z += (wz * speed - this.body.vel.z) * k;
 
-    if (input.consumeJump() && this.body.grounded) {
+    if (input.consumeJump() && this.body.grounded && !frozen) {
       this.body.vel.y = JUMP_VELOCITY;
       this.body.grounded = false;
     }
@@ -87,6 +84,9 @@ export class LocalPlayer {
     let anim = 'idle';
     if (!this.body.grounded) anim = this.body.vel.y > 0 ? 'jump' : 'fall';
     else if (moving > 0.8 && len > 0) anim = 'walk';
+    // on your treadmill's belt: you run on the spot, facing the way it runs
+    const milling = this.treadmill && this.body.grounded && len < 0.05;
+    if (milling) { anim = 'run'; this.ry = lerpAngle(this.ry, this.treadmill.ry, 1 - Math.exp(-dt * 10)); }
 
     this.root.position.copy(this.body.pos);
     if (wading && !this.rideHeight) this.root.position.y -= 0.35; // up to the ankles in the water
@@ -94,7 +94,7 @@ export class LocalPlayer {
     this.root.rotation.y = this.ry;
     this.avatar.toolOut = true;
     this.avatar.anim = anim;
-    this.avatar.speed = moving;
+    this.avatar.speed = milling ? 28 : moving;
     this.avatar.update(dt);
   }
 

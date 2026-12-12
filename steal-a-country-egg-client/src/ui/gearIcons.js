@@ -1,8 +1,7 @@
-// Pictures for the Hammer and Aura Shop cards: each hammer's (and each aura's) 3D model rendered once
-// into an image, tilted like it is being held up, with a soft light from the front.
+// Pictures for the Aura Shop cards: each aura's 3D model rendered once into an image, with a soft
+// light from the front.
 
 import * as THREE from 'three';
-import { createHammerMesh } from '../game/entities/Hammer.js';
 import { buildAuraFigure } from '../game/entities/Aura.js';
 
 const SIZE = 320;
@@ -41,16 +40,6 @@ function render(key, object, { tilt = 0 } = {}) {
   holder.traverse((o) => { o.geometry?.dispose(); });
   cache.set(key, url);
   return url;
-}
-
-// the hammer stands diagonally, head up and to the left, like in a shop's showcase
-export function hammerIcon(id) {
-  const h = createHammerMesh(id);
-  h.rotation.set(-Math.PI / 2, 0, 0);  // handle up the screen
-  const turn = new THREE.Group();      // then turned so the head lies across, its side to the camera
-  turn.add(h);
-  turn.rotation.y = Math.PI / 2 - 0.45;
-  return render(`h:${id}`, turn, { tilt: 0.62 });
 }
 
 export function auraIcon(aura) {

@@ -1,18 +1,15 @@
 // The 7 frames (pens) in the Starting Place, one per player, placed like Grow and Steal an Egg's plots
 // (five along the back wall facing the track, one by each side wall facing the middle) and looking
 // like the reference video's: a wooden fence with an opening at the front, navy flags at the front
-// corners, an "Upgrade Pen" board at the gate, and in front of it a dumbbell on a white lifting spot
-// with its own "Upgrade Dumbbell" board. Pets you bring home stand inside the pen.
+// corners and an "Upgrade Frame" board at the gate. Pets you bring home stand inside the pen.
 
 import * as THREE from 'three';
 import { Voxels } from '../util/bake.js';
 import { PLOTS, PLOT, PLOT_SCALE, plotToWorld } from '../../shared/gameData.js';
 import { makeSignBoard, bobArrow } from './Signs.js';
-import { shineRing, rng } from '../util/geometry.js';
-import { addSmallFlower, addMushroom, addGrassTuft, addFlowerBush, PETALS } from './GardenDecor.js';
 import { makeTextPlane } from '../util/canvasText.js';
-import { DUMBBELLS } from '../systems/shopData.js';
 import { OwnerPin } from './OwnerPin.js';
+import { Treadmill } from './Treadmill.js';
 
 // The wood fades from dark brown at the foot through orange and yellow to light gold at the top.
 const WOOD_FADE = ['#7a4a1e', '#a8601f', '#d9801f', '#f0a426', '#ffc43a', '#ffd95c', '#ffe98a'];
@@ -44,7 +41,9 @@ function fencePath(vox, physics, pts, y0 = 0, theme = FRAME_LEVELS[1]) {
   const fade = theme.fade;
   const colorAt = (t) => fadeAt(fade, t);
   let carry = 0;
+  const posts = [];
   const post = (p) => {
+    posts.push(p);
     // the post in bands, each a shade lighter going up, and a cap
     const n = fade.length, h = POST_H / n;
     for (let k = 0; k < n; k++) vox.box(p.x, y0 + k * h, p.z, 1.4, h + 0.01, 1.4, fade[k]);
@@ -73,6 +72,7 @@ function fencePath(vox, physics, pts, y0 = 0, theme = FRAME_LEVELS[1]) {
     physics.addBox(Math.min(a.x, b.x) - t, Math.max(a.x, b.x) + t, Math.min(a.z, b.z) - t, Math.max(a.z, b.z) + t, y0 + 3.4);
   }
   post(pts[pts.length - 1]);
+  return posts; // where every post stands (lanterns go on top of some)
 }
 
 // The pen's outline in plot units, from one side of the gate round the back to the other, with
@@ -80,6 +80,7 @@ function fencePath(vox, physics, pts, y0 = 0, theme = FRAME_LEVELS[1]) {
 function penOutline(x0, x1, hz, g, r) {
   const pts = [{ x: x1, z: -g }];
   const arc = (cx, cz, from, to) => {
+    if (r <= 0) { pts.push({ x: cx, z: cz }); return; } // a square corner: just the corner point
     const n = 8;
     for (let i = 0; i <= n; i++) {
       const a = from + ((to - from) * i) / n;
@@ -92,116 +93,6 @@ function penOutline(x0, x1, hz, g, r) {
   arc(x1 - r, hz - r, Math.PI / 2, 0);                // front-right
   pts.push({ x: x1, z: g });
   return pts;
-}
-
-// One leaf of the little gate: a frame of the same fading wood with a cross brace, hinged at x = 0
-// and reaching to x = width (in its own group, so it can swing about the hinge).
-function gateLeaf(width, theme = FRAME_LEVELS[1]) {
-  const vox = new Voxels();
-  const fade = theme.fade, colorAt = (t) => fadeAt(fade, t);
-  const n = fade.length, h = POST_H / n;
-  for (const x of [0.35, width - 0.35]) for (let k = 0; k < n; k++) vox.box(x, k * h, 0, 0.6, h + 0.01, 0.6, fade[k]);
-  for (const y of RAILS) {
-    const t = (y + 0.4) / POST_H;
-    vox.box(width / 2, y, 0, width, 0.75, 0.45, colorAt(t));
-    vox.box(width / 2, y + 0.6, 0, width, 0.18, 0.5, colorAt(t + 0.2));
-  }
-  const diag = Math.hypot(width - 0.7, RAILS[1] - RAILS[0]);
-  vox.box(width / 2, (RAILS[0] + RAILS[1]) / 2 - 0.1, 0, diag, 0.5, 0.4, colorAt(0.6), { rz: Math.atan2(RAILS[1] - RAILS[0], width - 0.7) });
-  // a little latch at the free end
-  vox.box(width - 0.2, 2.1, 0, 0.3, 0.6, 0.7, theme.flag);
-  const leaf = new THREE.Group();
-  leaf.add(vox.mesh({ flat: true }));
-  return leaf;
-}
-
-// The dumbbell, by its level (DUMBBELLS in shopData): it grows bigger, gains more plates and changes
-// shape as it is upgraded: round plates at first, then hexagons, then octagons with spikes, and at
-// the top glowing crystal plates. Its colours are that level's (Desert orange, Snow ice, ...).
-export function buildDumbbell(level = 0) {
-  const d = DUMBBELLS[Math.min(level, DUMBBELLS.length - 1)];
-  const tier = level < 3 ? 0 : level < 6 ? 1 : level < 9 ? 2 : 3;
-  const sides = [24, 6, 8, 4][tier];
-  const glow = tier === 3 ? { emissive: d.plates, emissiveIntensity: 0.45 } : {};
-  const g = new THREE.Group();
-  const m = (c, extra = {}) => new THREE.MeshLambertMaterial({ color: c, ...extra });
-  const len = 4.4 + level * 0.15;
-  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.16 + tier * 0.03, 0.16 + tier * 0.03, len, 12), m(level ? d.bar : '#b8d6f2'));
-  bar.rotation.z = Math.PI / 2;
-  bar.position.y = 0.75;
-  g.add(bar);
-  const plates = 1 + Math.floor(level / 3);
-  const plateCol = level ? d.plates : '#1f2a66';
-  for (const sx of [-1, 1]) {
-    const add = (geo, mat, x) => { const o = new THREE.Mesh(geo, mat); o.rotation.z = Math.PI / 2; o.position.set(sx * x, 0.75, 0); o.castShadow = true; g.add(o); return o; };
-    for (let p = 0; p < plates; p++) {
-      const r = 0.75 - p * 0.1;
-      const x = len * 0.3 + p * 0.42;
-      const plate = add(new THREE.CylinderGeometry(r, r, 0.38, sides), m(p % 2 ? '#ffffff' : plateCol, glow), x);
-      if (tier === 3) plate.rotation.y = Math.PI / 4;
-    }
-    const outer = len * 0.3 + (plates - 1) * 0.42 + 0.22;
-    add(new THREE.TorusGeometry(0.66, 0.07, 6, sides).rotateY(Math.PI / 2), m('#ffc928', { emissive: '#6a4a00', emissiveIntensity: 0.3 }), outer); // gold rim
-    if (tier >= 2) for (let k = 0; k < 6; k++) { // spikes round the outer plate
-      const a = (k / 6) * Math.PI * 2;
-      const sp = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.45, 6), m('#e8e8f0'));
-      sp.position.set(sx * outer, 0.75 + Math.cos(a) * 0.78, Math.sin(a) * 0.78);
-      sp.lookAt(sp.position.x, 0.75 + Math.cos(a) * 3, Math.sin(a) * 3);
-      sp.rotateX(Math.PI / 2);
-      g.add(sp);
-    }
-    add(new THREE.CylinderGeometry(0.22, 0.22, 0.4, 10), m('#e6eef6'), outer + 0.3);
-  }
-  g.scale.setScalar(1 + level * 0.06);
-  return g;
-}
-
-// The lifting spot: a slightly raised square of lighter grass, a white shining ring (with its light
-// rising), a circle of small flowers round it, bushes with flowers, mushrooms and grass tufts.
-export const LIFT_RADIUS = 7.6; // stand inside the shining ring to lift
-
-function liftingSpot(scene, vox, decor, spot, facing, seed) {
-  const rand = rng(seed);
-  const P = 11; // half size of the pad (big enough to stand on and lift)
-  const c = Math.cos(facing), s = Math.sin(facing);
-  const at = (lx, lz) => ({ x: spot.x + lx * c + lz * s, z: spot.z - lx * s + lz * c });
-  vox.box(spot.x, 0, spot.z, P * 2, 0.12, P * 2, '#a8f05a', { ry: facing });
-  vox.box(spot.x, 0, spot.z, P * 2 + 0.4, 0.08, P * 2 + 0.4, '#5fd83a', { ry: facing });
-  const ring = shineRing(LIFT_RADIUS, '#fff6b0', '#ffffff', { beamHeight: 11, beamOpacity: 0.4 });
-  ring.position.set(spot.x, 0.06, spot.z);
-  scene.add(ring);
-  return ring;
-}
-
-// The colours of the dumbbell spot's light at each dumbbell level: the level's own colours (its plates
-// outside, its bar inside); the Basic dumbbell keeps the soft gold and white.
-export function liftLightColors(level) {
-  if (!level) return ['#fff6b0', '#ffffff'];
-  const d = DUMBBELLS[Math.min(level, DUMBBELLS.length - 1)];
-  return [d.plates, d.bar];
-}
-
-function liftingDecor(vox, decor, spot, facing, seed) {
-  const rand = rng(seed);
-  const P = 11;
-  const c = Math.cos(facing), s = Math.sin(facing);
-  const at = (lx, lz) => ({ x: spot.x + lx * c + lz * s, z: spot.z - lx * s + lz * c });
-  // flowers in a circle round the ring
-  const n = 34;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + rand() * 0.1;
-    const r = LIFT_RADIUS + 1.2 + rand() * 0.6;
-    addSmallFlower(vox, spot.x + Math.cos(a) * r, spot.z + Math.sin(a) * r, PETALS[Math.floor(rand() * PETALS.length)], 0.9, rand);
-  }
-  // round the pad's edge: bushes, mushrooms and grass
-  for (const [lx, lz] of [[-P, P], [P, -P]]) { const p = at(lx, lz); addFlowerBush(decor, p.x, p.z, 1.1 + rand() * 0.3, rand); }
-  for (const [lx, lz] of [[-P + 1, -P + 0.5], [P - 0.5, P - 1], [P * 0.2, P + 0.3]]) { const p = at(lx, lz); addMushroom(vox, p.x, p.z, 1 + rand() * 0.5); }
-  for (let i = 0; i < 10; i++) {
-    const t = rand() * 4, side = Math.floor(t), u = (t % 1) * 2 - 1;
-    const [lx, lz] = [[u * P, -P], [P, u * P], [u * P, P], [-P, u * P]][side];
-    const p = at(lx, lz);
-    addGrassTuft(vox, p.x, p.z, 1 + rand() * 0.6, rand);
-  }
 }
 
 function flag(vox, p, y0 = 0, color = '#22306e') {
@@ -280,10 +171,7 @@ export class Pens {
     this.physics = physics;
     this.signs = [];
     this.pens = [];
-    this.gates = [];
     const vox = new Voxels();
-    const decor = new THREE.Group();
-    scene.add(decor);
     const { penMinX: x0, penMaxX: x1 } = PLOT;
     for (const [i, plot] of PLOTS.entries()) {
       const W = (lx, lz) => plotToWorld(plot, lx, lz);
@@ -298,18 +186,14 @@ export class Pens {
       scene.add(penSign);
       penSign.userData.upgrade = { kind: 'pen', pen: i };
       this.signs.push(penSign);
-
-      // the dumbbell on its lifting spot, with its board
-      const spot = W(PLOT.dumbbell.x, PLOT.dumbbell.z);
-      const liftRing = liftingSpot(scene, vox, decor, spot, facing, 31 + i * 7);
-      liftingDecor(vox, decor, spot, facing, 31 + i * 7);
-      const bellSign = makeSignBoard('Upgrade Dumbbell', 'Empty plot', { width: 8.4, button: true });
-      const bs = W(PLOT.bellSign.x, PLOT.bellSign.z);
-      bellSign.position.set(bs.x, 0, bs.z);
-      bellSign.rotation.y = facing;
-      scene.add(bellSign);
-      bellSign.userData.upgrade = { kind: 'dumbbell', pen: i };
-      this.signs.push(bellSign);
+      // the treadmill's own upgrade board, on the other side of the gate
+      const millSign = makeSignBoard('Upgrade Treadmill', 'Empty plot', { width: 8, button: true });
+      const ms = W(PLOT.penSign.x, -PLOT.penSign.z);
+      millSign.position.set(ms.x, 0, ms.z);
+      millSign.rotation.y = facing;
+      scene.add(millSign);
+      millSign.userData.upgrade = { kind: 'mill', pen: i };
+      this.signs.push(millSign);
 
       // the owner's name, painted on the floor in the middle of the pen (empty until claimed)
       const mid = W((x0 + x1) / 2, 0);
@@ -319,10 +203,11 @@ export class Pens {
       label.position.set(mid.x, 0.08, mid.z);
       scene.add(label);
 
-      const pen = { id: i, plot, spot, facing, liftRing, bell: null, label, penSign, bellSign, spawn: W(PLOT.spawn.x, PLOT.spawn.z), level: 0, height: 0, frame: null, phys: [] };
+      const pen = { id: i, plot, facing, label, penSign, millSign, spawn: W(PLOT.spawn.x, PLOT.spawn.z), level: 0, height: 0, frame: null, phys: [] };
+      pen.mill = new Treadmill(scene, physics, plot);
+      pen.mill.setLevel(1);
       this.pens.push(pen);
       this.setLevel(i, 1);
-      this.setDumbbell(i, 0);
     }
     scene.add(vox.mesh({ flat: true }));
   }
@@ -357,27 +242,28 @@ export class Pens {
     const H = frameBase(vox, surfaces, W, theme);
     for (const [, ax, bx, az, bz, h] of surfaces) pen.phys.push(this.physics.addSurface(ax, bx, az, bz, h));
     // the fence with rounded corners, open at the gate in the middle of the front
-    fencePath(vox, rec, penOutline(x0, x1, hz, g, PLOT.cornerRadius).map((p) => W(p.x, p.z)), H, theme);
+    const posts = fencePath(vox, rec, penOutline(x0, x1, hz, g, PLOT.cornerRadius).map((p) => W(p.x, p.z)), H, theme);
     flag(vox, W(x1, -hz + PLOT.cornerRadius), H, theme.flag);
     flag(vox, W(x1, hz - PLOT.cornerRadius), H, theme.flag);
+    // lanterns on top of the fence's own posts (none stand inside the frame): 4 more with every level,
+    // glowing in its colours, spread evenly round the fence
+    const glow = new Voxels();
+    const lanterns = Math.min(posts.length, (level - 1) * 4);
+    if (lanterns > 0) {
+      const lamp = theme.base.length ? theme.base : ['#ffd23a'];
+      const top = H + POST_H + 0.45;
+      for (let k = 0; k < lanterns; k++) {
+        const p = posts[Math.floor(((k + 0.5) / lanterns) * posts.length)];
+        vox.box(p.x, top, p.z, 1.3, 0.3, 1.3, '#2a2a34');
+        glow.box(p.x, top + 0.3, p.z, 1.0, 1.3, 1.0, lamp[k % lamp.length]);
+        vox.box(p.x, top + 1.6, p.z, 1.4, 0.3, 1.4, '#2a2a34');
+        vox.box(p.x, top + 1.9, p.z, 0.35, 0.4, 0.35, '#ffd23a');
+      }
+    }
     group.add(vox.mesh({ flat: true }));
+    if (lanterns > 0) group.add(glow.mesh({ flat: true, castShadow: false, material: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }) }));
 
-    // the two-leaf gate across the entrance; it swings open (inwards) when someone comes near
-    const leaves = [-1, 1].map((side) => {
-      const hinge = W(x1, side * g);
-      const pivot = new THREE.Group();
-      pivot.position.set(hinge.x, H, hinge.z);
-      const mid = W(x1, 0);
-      pivot.rotation.y = Math.atan2(-(mid.z - hinge.z), mid.x - hinge.x);
-      const leaf = gateLeaf(Math.hypot(mid.x - hinge.x, mid.z - hinge.z) - 0.1, theme);
-      pivot.add(leaf);
-      group.add(pivot);
-      const inward = W(x1 - 4, side * g);
-      const turn = Math.sign((mid.x - hinge.x) * (inward.z - hinge.z) - (mid.z - hinge.z) * (inward.x - hinge.x)) || 1;
-      return { leaf, closed: 0, turn: -turn };
-    });
-    const old = this.gates[i];
-    this.gates[i] = { at: W(x1, 0), leaves, open: old?.open || 0 };
+    // no gate: the way in stays open
     this.scene.add(group);
     pen.frame = group;
     pen.height = H;
@@ -399,22 +285,7 @@ export class Pens {
     pen.pin.place(p.x, pen.height + 8, p.z);
   }
 
-  // The dumbbell on the pen's lifting spot, by its level.
-  setDumbbell(i, level) {
-    const pen = this.pens[i];
-    if (!pen || pen.bellLevel === level) return;
-    pen.bellLevel = level;
-    pen.liftRing?.userData.setColors?.(...liftLightColors(level)); // the light rises in the new dumbbell's colours
-    if (pen.bell) this.scene.remove(pen.bell);
-    const bell = buildDumbbell(level);
-    bell.scale.multiplyScalar(1.5);
-    bell.position.set(pen.spot.x, 0.12, pen.spot.z);
-    bell.rotation.y = pen.facing + 0.3;
-    this.scene.add(bell);
-    pen.bell = bell;
-  }
-
-  // near: the player's position (or null). A gate opens when they are within GATE_RANGE of it.
+  // near: the player's position (or null).
   update(dt, time, near) {
     for (const pen of this.pens) pen.pin?.update(time + pen.id);
     for (const s of this.signs) {
@@ -422,12 +293,13 @@ export class Pens {
       const b = s.userData.button;
       if (b) b.scale.setScalar(1 + Math.sin(time * 5) * 0.05);
     }
-    const GATE_RANGE = 12;
-    for (const gate of this.gates) {
-      const want = near && Math.hypot(near.x - gate.at.x, near.z - gate.at.z) < GATE_RANGE ? 1 : 0;
-      gate.open += Math.sign(want - gate.open) * Math.min(Math.abs(want - gate.open), dt * 3.5);
-      const ease = gate.open * gate.open * (3 - 2 * gate.open);
-      for (const l of gate.leaves) l.leaf.rotation.y = l.turn * ease * (Math.PI / 2) * 0.95;
+    // the treadmills: yours runs while you train on it; far ones rest their smoke and lightning
+    for (const pen of this.pens) {
+      const m = pen.mill;
+      if (!m) continue;
+      const run = this.millRun && this.millRun.pen === pen.id ? this.millRun : null;
+      const close = !near || Math.hypot(near.x - m.center.x, near.z - m.center.z) < 280;
+      m.update(dt, !!run?.running, run?.mult || 1, close, this.fx ?? 1);
     }
   }
 }

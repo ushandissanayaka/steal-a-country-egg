@@ -1,1 +1,1 @@
-// Modals: hammer shop, aura shop, pet inventory, merge, rebirth, settings.
+// Modals: aura shop, pet inventory, merge, rebirth, settings.

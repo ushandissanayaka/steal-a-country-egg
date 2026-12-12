@@ -1,1 +1,1 @@
-// Hammer / aura / pet thumbnails for shop cards.
+// Aura / pet thumbnails for shop cards.

@@ -14,13 +14,15 @@ export class PlayerState extends Schema {
     this.pets = '';   // JSON [{ name, scale, x, z }] standing in their frame
     this.penLevel = 1; // their frame's level (how high it stands, its colours)
     this.bell = 0;     // their dumbbell's level
-    this.gear = 'starter|'; // "hammer|aura": the hammer in their hand and the aura they wear
+    this.gear = ''; // the aura they wear
+    this.tool = '';
+    this.carry = ''; // the egg held over their head: '<zone>:<egg kind>' or '' // what is in their hand: '' | 'bat:<skin>' | 'trap'
   }
 }
 defineTypes(PlayerState, {
   name: 'string', pfp: 'string', plot: 'number',
   x: 'number', y: 'number', z: 'number', ry: 'number', anim: 'string',
-  ride: 'string', look: 'string', pets: 'string', penLevel: 'number', bell: 'number', gear: 'string',
+  ride: 'string', look: 'string', pets: 'string', penLevel: 'number', bell: 'number', gear: 'string', tool: 'string', carry: 'string',
 });
 
 export class RoomState extends Schema {

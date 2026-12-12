@@ -26,13 +26,12 @@ export default function App() {
       <div className="viewport" ref={container} />
       <Hud
         onSlowMode={(on) => game.current?.setSlowMode(on)}
-        onAutoSwing={() => game.current?.toggleAutoSwing()}
-        onSwing={() => game.current?.swing()}
         onBuyUpgrade={() => game.current?.buyUpgrade()}
         onCloseUpgrade={() => game.current?.closeUpgrade()}
         onTake={() => game.current?.takePet()}
         onTakeHold={(down) => game.current?.hunt?.setTakeHold(down)}
         onPlace={(uid) => game.current?.placePet(uid)}
+        onTool={(kind) => game.current?.equipTool(kind)}
         act={(action, ...args) => game.current?.shop(action, ...args)}
       />
       <MobileControls game={game} />

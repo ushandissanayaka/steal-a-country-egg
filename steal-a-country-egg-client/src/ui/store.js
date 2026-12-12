@@ -37,7 +37,6 @@ export const uiStore = createStore({
   reveal: null,     // { name, rarity, cash, egg }
   stats: { cash: 0, income: 0, speed: 0, axe: 'fists', axes: ['fists'] },
   shop: false,
-  autoSwing: false,
   chased: false,    // an animal is charging at you
   zone: null,       // { name, difficulty, speed } shown for a few seconds on entering a forest
   toast: null,      // { text, color }

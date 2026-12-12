@@ -81,21 +81,6 @@ export function TabIcon({ kind }) {
 // ------------------------------------------------------------------ card art
 
 export function PassArt({ kind }) {
-  if (kind === 'hammer') return (
-    <svg viewBox="0 0 150 110">
-      <path d="M18 40 Q60 0 120 20" stroke="#ffffff" strokeWidth="8" fill="none" strokeLinecap="round" />
-      <path d="M22 54 Q60 18 116 34" stroke="#bfe8ff" strokeWidth="6" fill="none" strokeLinecap="round" />
-      <g transform="rotate(-40 70 60)">
-        <rect x="64" y="36" width="12" height="70" rx="4" fill="#d8823a" stroke={O} strokeWidth={sw} />
-        <rect x="64" y="88" width="12" height="16" rx="3" fill="#e8282e" stroke={O} strokeWidth={sw} />
-        <rect x="42" y="14" width="56" height="30" rx="10" fill="#9aa8c0" stroke={O} strokeWidth={sw} />
-        <rect x="46" y="14" width="8" height="30" fill="#f0a02a" stroke={O} strokeWidth="3" />
-        <rect x="86" y="14" width="8" height="30" fill="#f0a02a" stroke={O} strokeWidth="3" />
-        <circle cx="70" cy="29" r="8" fill="#ff5a8a" stroke={O} strokeWidth="3" />
-      </g>
-      <text x="92" y="98" className="art-x2">x2</text>
-    </svg>
-  );
   return (
     <svg viewBox="0 0 150 110">
       <Bill x={56} y={60} r={-10} s={1.3} /><Bill x={80} y={44} r={12} s={1.2} /><Bill x={66} y={32} r={-4} s={1.1} />
@@ -105,16 +90,6 @@ export function PassArt({ kind }) {
   );
 }
 
-export function DumbbellUpgradeArt({ from, to }) {
-  return (
-    <svg viewBox="0 0 420 120">
-      <Dumbbell x={80} y={60} s={1.25} plate={from.plates} bar={from.bar} cap="#e8e8f0" />
-      <path d="M170 50 H220 V36 L250 60 L220 84 V70 H170 Z" fill="#e8282e" stroke={O} strokeWidth={sw} />
-      <Dumbbell x={330} y={60} s={1.35} plate={to.plates} bar={to.bar} cap="#ffd23a" />
-      <Sparkles n={4} w={420} h={120} />
-    </svg>
-  );
-}
 
 export function StrengthArt({ kind }) {
   const red = '#e8282e', blue = '#2f6ae8', yellow = '#ffd23a';

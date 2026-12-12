@@ -1,0 +1,119 @@
+/* Daily Rewards: a green title bar, Days 1-4 in a row, 5-6 under them, and a wide Day 7 banner with
+   the big country ball. Each day is a raised, chequered card coloured by its theme; today's glows. */
+
+.v2-pop.daily { width: min(690px, 94vw); background: linear-gradient(#6f7c3c, #4f5a2a); }
+.dr-body { position: relative; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px 20px 20px; overflow-y: auto; min-height: 0;
+  background-image: linear-gradient(45deg, rgba(0, 0, 0, 0.06) 25%, transparent 25%, transparent 75%, rgba(0, 0, 0, 0.06) 75%), linear-gradient(45deg, rgba(0, 0, 0, 0.06) 25%, transparent 25%, transparent 75%, rgba(0, 0, 0, 0.06) 75%);
+  background-size: 36px 36px; background-position: 0 0, 18px 18px; box-shadow: inset 0 10px 16px rgba(0, 0, 0, 0.35); }
+.dr-grid { display: grid; grid-template-columns: repeat(4, 140px); gap: 16px; }
+.dr-grid.two { grid-template-columns: repeat(2, 140px); }
+
+.dr-card {
+  --a: #ff5ae0; --b: #c814a8; --edge: #6a0a58;
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 130px; padding: 0 4px 8px;
+  border: 4px solid var(--ink); border-radius: 10px; font-family: inherit; color: #fff; cursor: default; overflow: visible;
+  background:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.12) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, 0.12) 75%) 0 0 / 26px 26px,
+    linear-gradient(45deg, rgba(255, 255, 255, 0.12) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, 0.12) 75%) 13px 13px / 26px 26px,
+    linear-gradient(var(--a), var(--b));
+  box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.45), inset 0 -8px 0 rgba(0, 0, 0, 0.25), 0 7px 0 var(--edge), 0 7px 0 3px var(--ink), 0 16px 18px rgba(0, 0, 0, 0.4);
+  transition: transform 0.12s, filter 0.12s;
+}
+.dr-card::after { content: ''; position: absolute; left: 6px; right: 6px; top: 4px; height: 40%; border-radius: 7px 7px 30% 30%; background: linear-gradient(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0)); pointer-events: none; }
+.dr-card.pink { --a: #ff6ae8; --b: #d81ab0; --edge: #7a0a60; }
+.dr-card.magenta { --a: #e03ab8; --b: #9a0a78; --edge: #4a0038; }
+.dr-card.cyan { --a: #4ae4ff; --b: #0a8ad0; --edge: #063a6a; }
+.dr-card.orange { --a: #ff9a3a; --b: #d8340a; --edge: #6a1404; }
+
+.dr-day { position: absolute; top: -6px; left: 0; right: 0; z-index: 2; text-align: center; font-size: 30px; font-weight: 900; color: #fff;
+  -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; text-shadow: 0 3px 0 var(--ink), 0 6px 6px rgba(0, 0, 0, 0.4); }
+.dr-art { position: absolute; top: 24px; left: 50%; width: 66px; height: 66px; margin-left: -33px; object-fit: contain; z-index: 1;
+  filter: drop-shadow(0 4px 0 rgba(22, 19, 31, 0.6)) drop-shadow(0 8px 6px rgba(0, 0, 0, 0.35)); animation: dr-bob 2.6s ease-in-out infinite; }
+.dr-art.pet { width: 72px; height: 72px; margin-left: -36px; top: 20px; }
+.dr-card:nth-child(2n) .dr-art { animation-delay: -1.3s; }
+.dr-label { position: relative; z-index: 2; font-size: 14px; font-weight: 900; color: #fff; white-space: nowrap; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
+.dr-label.pet { color: #ff3a4a; }
+.dr-state { position: relative; z-index: 2; font-style: normal; font-size: 18px; font-weight: 900; color: #fff; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; text-shadow: 0 2px 0 var(--ink); }
+
+.dr-card.ready { cursor: pointer; outline: 4px solid #e8f0a0; outline-offset: 4px; animation: dr-glow 1s ease-in-out infinite alternate; }
+.dr-card.ready .dr-state { color: #6aff4a; }
+.dr-card.ready:hover { transform: translateY(-3px) scale(1.04); filter: brightness(1.1); }
+.dr-card.ready:active { transform: translateY(5px); box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.4), inset 0 -4px 0 rgba(0, 0, 0, 0.25), 0 2px 0 var(--edge), 0 2px 0 3px var(--ink); }
+.dr-card.done { filter: saturate(0.55) brightness(0.85); }
+.dr-card.done .dr-state { color: #b6ff7a; font-size: 15px; }
+.dr-card.locked .dr-art { filter: drop-shadow(0 4px 0 rgba(22, 19, 31, 0.6)) brightness(0.92); }
+
+/* Day 7 */
+.dr-grand {
+  position: relative; width: 100%; height: 178px; margin-top: 6px; border: 4px solid var(--ink); border-radius: 10px; overflow: hidden;
+  background:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.1) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, 0.1) 75%) 0 0 / 34px 34px,
+    linear-gradient(45deg, rgba(255, 255, 255, 0.1) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, 0.1) 75%) 17px 17px / 34px 34px,
+    linear-gradient(170deg, #c83ae8 0%, #9a1ac8 45%, #e8501a 100%);
+  box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.4), inset 0 -10px 0 rgba(0, 0, 0, 0.25), 0 8px 0 #4a0a2a, 0 8px 0 3px var(--ink), 0 18px 22px rgba(0, 0, 0, 0.45);
+}
+.dr-grand .rays { position: absolute; left: 50%; top: 50%; width: 700px; height: 700px; margin: -350px 0 0 -350px; opacity: 0.25;
+  background: repeating-conic-gradient(rgba(255, 255, 255, 0.9) 0 8deg, transparent 8deg 22deg); animation: dr-spin 18s linear infinite; pointer-events: none; }
+.dr-day.big { top: 10px; left: 22px; right: auto; font-size: 46px; -webkit-text-stroke: 8px var(--ink); }
+.dr-grand-name { position: absolute; left: 92px; top: 90px; z-index: 2; font-size: 17px; font-weight: 900; color: #ffd86a; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
+.dr-grand-name em { color: #ffe14a; margin-left: 6px; font-style: normal; }
+.dr-state.big { position: absolute; left: 14px; bottom: 12px; font-size: 32px; -webkit-text-stroke: 7px var(--ink); }
+.dr-grand.ready .dr-state.big { color: #6aff4a; }
+.dr-grand-pet { position: absolute; left: 50%; top: 18px; width: 140px; height: 140px; margin-left: -10px; object-fit: contain; z-index: 2;
+  filter: drop-shadow(0 0 18px rgba(255, 225, 74, 0.8)) drop-shadow(0 6px 0 rgba(22, 19, 31, 0.6)); animation: dr-bob 2.4s ease-in-out infinite; }
+.dr-grand .v2-buy.big { position: absolute; right: 16px; bottom: 16px; z-index: 2; min-width: 180px; height: 58px; font-size: 26px; }
+.dr-grand .v2-buy.locked { background: linear-gradient(#5ac83a, #1e8a1a); filter: saturate(0.8); cursor: default; }
+.dr-grand.ready { animation: dr-glow 1s ease-in-out infinite alternate; }
+
+@keyframes dr-bob { 50% { transform: translateY(-5px) rotate(-3deg); } }
+@keyframes dr-spin { to { transform: rotate(360deg); } }
+@keyframes dr-glow { from { filter: brightness(1); } to { filter: brightness(1.15) drop-shadow(0 0 12px #e8ff6a); } }
+
+/* the Daily button on the left */
+.hud-btn2.daily { background: linear-gradient(#ff8ae0, #d82aa8); }
+
+@media (max-width: 760px), (max-height: 520px) {
+  .dr-grid { grid-template-columns: repeat(4, 104px); gap: 10px; }
+  .dr-grid.two { grid-template-columns: repeat(2, 104px); }
+  .dr-card { height: 104px; }
+  .dr-day { font-size: 22px; -webkit-text-stroke: 5px var(--ink); }
+  .dr-art, .dr-art.pet { width: 50px; height: 50px; margin-left: -25px; top: 20px; }
+  .dr-label { font-size: 11px; }
+  .dr-state { font-size: 14px; }
+  .dr-grand { height: 140px; }
+  .dr-day.big { font-size: 34px; }
+  .dr-grand-name { left: 22px; top: 62px; font-size: 13px; }
+  .dr-grand-pet { width: 100px; height: 100px; }
+  .dr-state.big { font-size: 24px; }
+  .dr-grand .v2-buy.big { min-width: 130px; height: 44px; font-size: 20px; }
+}
+@media (max-width: 500px) {
+  .dr-grid { grid-template-columns: repeat(2, 120px); }
+  .dr-grid.two { grid-template-columns: repeat(2, 120px); }
+}
+
+/* night falls and you are taken back to the Starting Place: the screen goes dark and clears again */
+.nightfall-fade { position: absolute; inset: 0; z-index: 30; pointer-events: none; background: radial-gradient(circle at 50% 50%, #0a0c1a, #000); animation: nightfall 1.3s ease-out forwards; }
+@keyframes nightfall { 0%, 25% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+
+/* the hold-E prompt floating over an egg or a pet: a round dark badge with the E key, ringed by a bar
+   that fills green (red when you are too weak) while you hold it, and what holding does under it */
+.world-prompt { position: absolute; z-index: 6; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 4px;
+  pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; animation: wp-in 0.18s ease-out; }
+@keyframes wp-in { from { transform: translate(-50%, -50%) scale(0.5); opacity: 0; } }
+.wp-ring { position: relative; display: grid; place-items: center; width: 74px; height: 74px; border-radius: 50%;
+  background: conic-gradient(#5ff04a calc(var(--fill) * 360deg), rgba(20, 22, 34, 0.55) 0);
+  box-shadow: 0 0 0 4px #16131f, 0 6px 0 #16131f, 0 10px 16px rgba(0, 0, 0, 0.4); transition: transform 0.1s; }
+.wp-ring::before { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #3a3f52, #16131f); box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.12); }
+.wp-key { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: linear-gradient(#ffffff, #d8dce6);
+  color: #16131f; font: 900 22px 'Fredoka', 'Segoe UI', sans-serif; box-shadow: 0 4px 0 #8a90a0, inset 0 -3px 0 rgba(0, 0, 0, 0.12); }
+.world-prompt.holding .wp-ring { transform: scale(1.08); }
+.world-prompt.holding .wp-key { transform: translateY(3px); box-shadow: 0 1px 0 #8a90a0; }
+.world-prompt.heavy .wp-ring { background: conic-gradient(#ff5a4a calc(var(--fill) * 360deg), rgba(20, 22, 34, 0.55) 0); }
+.world-prompt.wait .wp-ring { background: conic-gradient(#ffd23a calc(var(--fill) * 360deg), rgba(20, 22, 34, 0.55) 0); }
+.world-prompt.wait .wp-key { font-size: 18px; }
+.wp-text { display: flex; flex-direction: column; align-items: center; line-height: 1.05; font-family: 'Fredoka', 'Segoe UI', sans-serif; text-align: center; white-space: nowrap; }
+.wp-text b { font-size: 18px; font-weight: 900; color: #fff; -webkit-text-stroke: 4px #16131f; paint-order: stroke fill; }
+.world-prompt.heavy .wp-text b { color: #ff8a7a; }
+.wp-text small { font-size: 14px; font-weight: 900; color: #ffd23a; -webkit-text-stroke: 3px #16131f; paint-order: stroke fill; }
+@media (max-width: 760px), (max-height: 520px) { .wp-ring { width: 60px; height: 60px; } .wp-key { width: 30px; height: 30px; font-size: 18px; } .wp-text b { font-size: 15px; } }

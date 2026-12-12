@@ -1,1 +1,1 @@
-// Flame aura effects equipped on the player/hammer.
+// Flame aura effects equipped on the player.

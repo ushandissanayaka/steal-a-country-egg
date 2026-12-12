@@ -1,14 +1,12 @@
 // The eggs lying around a zone's garden, each sitting in a nest of twigs with its name and rarity
-// floating over it ("Meadow Egg / Common"). Smash one with your hammer and the pet inside comes out.
+// floating over it ("Meadow Egg / Common"). Hold E next to one and it cracks open: the pet comes out.
 
 import * as THREE from 'three';
 import { Voxels } from '../util/bake.js';
 import { WORLD, ZONE_EGGS, RARITY_COLOR, inCanal, formatMoney } from '../../shared/gameData.js';
-import { ZONE_HP } from '../systems/shopData.js';
 import { makeBillboard } from '../util/canvasText.js';
 import { rng, shade } from '../util/geometry.js';
 import { flatMaterial } from '../util/materials.js';
-import { glowTexture } from '../util/realistic.js';
 
 export const EGG_HEIGHT = 12;
 
@@ -16,7 +14,41 @@ export const EGG_HEIGHT = 12;
 // the egg is there (fuller low, narrower near the top), only the outer cubes kept. Each kind is
 // painted cube by cube: the Meadow Egg green with darker green spots, the Mushroom Egg a red cap with
 // white dots over a white stalk, the Queen Bee Egg golden with brown bands.
+// A country egg's flag, painted cube by cube: flag.h stripes run across it from the top down; flag.v
+// stripes run up it, going round it twice (so the flag reads from the front and from the back);
+// flag.disc is a round emblem on a plain ground; flag.diamond is Brazil's [green, yellow diamond, blue globe]; flag.cross is a Nordic cross (a band round it and an upright bar off-centre) on flag.bg.
+function flagColor(flag, yf, ang) {
+  if (flag.h) {
+    const n = flag.h.length;
+    return flag.h[Math.min(n - 1, Math.floor((1 - yf) * n))];
+  }
+  const t = ((ang / Math.PI) + 2) % 1; // goes round twice
+  if (flag.diamond) {
+    const [bg, diamond, globe] = flag.diamond;
+    const u = Math.abs(t - 0.5) * 2, w = Math.abs(yf - 0.5) * 2;
+    if ((u / 0.32) ** 2 + (w / 0.34) ** 2 < 1) return globe;
+    return u / 0.78 + w / 0.72 < 1 ? diamond : bg;
+  }
+  if (flag.disc) {
+    const [bg, disc, lower] = flag.disc;
+    const u = Math.abs(t - 0.5) * 2, w = Math.abs(yf - 0.5) * 2;
+    if ((u / 0.46) ** 2 + (w / 0.4) ** 2 < 1) return lower && yf < 0.5 ? lower : disc;
+    return bg;
+  }
+  if (flag.v) return flag.v[Math.min(flag.v.length - 1, Math.floor(t * flag.v.length))];
+  const band = yf > 0.42 && yf < 0.58;
+  const bar = Math.abs(t - 0.36) < 0.08;
+  return band || bar ? flag.cross : flag.bg;
+}
+
 const eggGeometries = new Map();
+// An egg of this kind on its own (carried on a head, sitting in a frame, lying on the ground): bottom
+// on y = 0, EGG_HEIGHT tall at scale 1.
+export function makeEggMesh(kind) {
+  const m = new THREE.Mesh(blockEgg(kind), flatMaterial());
+  m.castShadow = true;
+  return m;
+}
 function blockEgg(egg) {
   if (eggGeometries.has(egg.id)) return eggGeometries.get(egg.id);
   const H = EGG_HEIGHT;
@@ -40,7 +72,9 @@ function blockEgg(egg) {
         if (!outer) continue;
         let color = egg.color;
         const yf = j / layers;
-        if (egg.id === 'queenbee') {
+        if (egg.flag) {
+          color = flagColor(egg.flag, (j + 0.5) / layers, Math.atan2(z, x));
+        } else if (egg.id === 'queenbee') {
           if (j % 4 === 2 || j % 4 === 3) color = egg.spots;
         } else if (egg.id === 'mushroom') {
           if (yf > 0.45) color = rand() < 0.16 ? '#ffffff' : egg.spots;
@@ -390,9 +424,13 @@ export class EggSpawner {
   static RESPAWN = 30; // seconds until a broken egg grows back (its pet waits this long to be taken)
 
   // avoid(x, z, pad): true where no egg may go (buildings and so on)
+  // spots(rand): if given, where an egg may go ({ x, z }, e.g. inside a stage's paddocks) instead of
+  // anywhere on the stage; spacing: how far apart the eggs stay; titans: how many Titan Eggs;
+  // swap: false keeps every egg out all the time (no second set taking turns)
   // The eggs come in two sets that take turns: every SWAP seconds one set shrinks away (nests,
   // labels and all) and the other grows in where its own nests are.
-  constructor(scene, zone, { count = 24, avoid = () => false } = {}) {
+  constructor(scene, zone, { count = 24, avoid = () => false, spots = null, spacing = 32, titans = 2, swap = true } = {}) {
+    this.swap = swap;
     this.eggs = [];
     this.zone = zone;
     this.scene = scene;
@@ -405,15 +443,16 @@ export class EggSpawner {
     const H = WORLD.halfX - 14;
     let tries = 0;
     while (this.eggs.length < count && tries++ < 400) {
-      const x = (rand() * 2 - 1) * H;
-      const z = zone.maxZ - 20 - rand() * (zone.depth - 40);
-      if ((zone.canal && inCanal(zone, x, z, 12)) || avoid(x, z, 12)) continue;
-      if (this.eggs.some((e) => Math.hypot(e.x - x, e.z - z) < 32)) continue;
+      const spot = spots ? spots(rand) : null;
+      const x = spot ? spot.x : (rand() * 2 - 1) * H;
+      const z = spot ? spot.z : zone.maxZ - 20 - rand() * (zone.depth - 40);
+      if (!spot && ((zone.canal && inCanal(zone, x, z, 12)) || avoid(x, z, 12))) continue;
+      if (this.eggs.some((e) => Math.hypot(e.x - x, e.z - z) < spacing)) continue;
       const kind = kinds[Math.floor(rand() * kinds.length)];
-      const set = this.eggs.length % 2;
+      const set = swap ? this.eggs.length % 2 : 0;
       // the first egg of each set is a Titan Egg: bigger, tougher, and a titan pet (taller than the
       // walls) hatches out of it
-      const titan = this.eggs.length < 2;
+      const titan = this.eggs.length < titans;
       const size = titan ? 1.75 : 1;
       const nests = nestSets[set];
       const mesh = new THREE.Mesh(blockEgg(kind), flatMaterial());
@@ -429,12 +468,8 @@ export class EggSpawner {
       const wf = rand();
       const weight = (w0 + (w1 - w0) * wf) * (titan ? 6 : 1);
       const money = (kind.money || 10) * (0.85 + 0.3 * wf) * (titan ? 5 : 1);
-      // how many hits it takes (each egg its own), and the strength you need to get its pet past the
-      // stage's guardian
-      // a number of hits of the hammer meant for this stage (ZONE_HP): only a few in the first stages
-      // (Stage 1: 4 to 9), more as the stages go on (up to 8 to 30); a better hammer breaks it sooner
-      const hitsMin = Math.min(8, 3 + zone.id), hitsMax = Math.min(30, 6 + zone.id * 3);
-      const maxHp = Math.round((hitsMin + rand() * (hitsMax - hitsMin) * 0.8 + wf * (hitsMax - hitsMin) * 0.2) * (titan ? 3 : 1) * (ZONE_HP[zone.id - 1] || 5));
+      // it opens in one go (hold E next to it)
+      const maxHp = 1;
       // the Strength you need to climb onto its pet comes from its weight: heavier pets need more, and
       // each stage's pets are heavier (and need a lot more) than the last
       const power = strengthForWeight(zone, weight);
@@ -468,44 +503,14 @@ export class EggSpawner {
       scene.add(m);
       return m;
     });
-
-    // magic dust: sparkles spiralling up round every egg, in gold, pink, cyan and white
-    const PER = 16;
-    this.dustPer = PER;
-    const n = this.eggs.length * PER;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3));
-    geo.setAttribute('aAlpha', new THREE.Float32BufferAttribute(new Float32Array(n), 1));
-    this.dustBase = [];
-    const cols = ['#ffd23a', '#ff8ad8', '#5ae8ff', '#ffffff', '#c89aff'].map((c) => new THREE.Color(c));
-    for (let i = 0; i < n; i++) this.dustBase.push({ phase: rand(), turn: rand() * Math.PI * 2, speed: 0.22 + rand() * 0.2, r: 4.5 + rand() * 2.5, col: cols[i % cols.length] });
-    // each sparkle a bright star-shaped glint (a cross with a soft core) that fades by its alpha
-    this.dust = new THREE.Points(geo, new THREE.ShaderMaterial({
-      uniforms: { uMap: { value: glowTexture() } },
-      transparent: true, depthWrite: false,
-      vertexShader: `attribute float aAlpha; varying float vA; varying vec3 vC;
-        void main() { vA = aAlpha; vC = color; vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = min(64.0, 1100.0 / -mv.z); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform sampler2D uMap; varying float vA; varying vec3 vC;
-        void main() { vec2 p = gl_PointCoord - 0.5;
-          float core = texture2D(uMap, gl_PointCoord).a;
-          float cross = max(0.0, 1.0 - abs(p.x) * 14.0) * (1.0 - abs(p.y) * 2.0) + max(0.0, 1.0 - abs(p.y) * 14.0) * (1.0 - abs(p.x) * 2.0);
-          float a = clamp(core + cross * 0.8, 0.0, 1.0) * vA;
-          if (a < 0.02) discard;
-          gl_FragColor = vec4(mix(vC, vec3(1.0), core * 0.5), a); }`,
-      vertexColors: true,
-    }));
-    this.dust.frustumCulled = false;
-    scene.add(this.dust);
   }
 
   update(dt, time) {
     if (!this.eggs.length) return;
     // which set is out: they swap every SWAP seconds, shrinking out and growing in over GROW seconds
     const SWAP = 60, GROW = 0.7; // each set stays out for a minute
-    const active = Math.floor(time / SWAP) % 2;
-    const since = time % SWAP;
+    const active = this.swap ? Math.floor(time / SWAP) % 2 : 0;
+    const since = this.swap ? time % SWAP : SWAP;
     const visOf = (set) => (set === active ? Math.min(1, since / GROW) : Math.max(0, 1 - since / GROW));
     this.nestMeshes.forEach((m, set) => { m.visible = visOf(set) > 0.5; });
     for (const e of this.eggs) {
@@ -538,26 +543,6 @@ export class EggSpawner {
       const w = Math.max(0, Math.sin(time * 1.3 + e.phase) - 0.8) * 0.35;
       e.mesh.rotation.z = Math.sin(time * 18 + e.phase) * w + Math.sin(time * 45) * 0.09 * e.shake;
     }
-    // the dust: each sparkle rises in a spiral round its egg, widening and fading as it goes; while an
-    // egg is popping in or out, its dust bursts brighter
-    const P = this.dust.geometry.getAttribute('position'), C = this.dust.geometry.getAttribute('color'), A = this.dust.geometry.getAttribute('aAlpha');
-    const H = EGG_HEIGHT + 8;
-    this.eggs.forEach((e, ei) => {
-      const flash = e.vis > 0 && e.vis < 1 ? 1.8 : 1;
-      for (let k = 0; k < this.dustPer; k++) {
-        const i = ei * this.dustPer + k, d = this.dustBase[i];
-        const t = (time * d.speed + d.phase) % 1;
-        const a = d.turn + time * 1.8 + t * 6;
-        const r = d.r * (0.7 + t * 0.6) * e.size;
-        P.setXYZ(i, e.x + Math.cos(a) * r, 0.5 + t * H * e.size, e.z + Math.sin(a) * r);
-        const b = e.vis * Math.sin(t * Math.PI) * flash * (0.75 + 0.25 * Math.sin(time * 9 + i));
-        C.setXYZ(i, d.col.r, d.col.g, d.col.b);
-        A.setX(i, Math.min(1, b));
-      }
-    });
-    P.needsUpdate = true;
-    C.needsUpdate = true;
-    A.needsUpdate = true;
     // the magic rings from hits rise and widen and fade; the shards of broken eggs fly and fall
     this.rings = this.rings.filter((r) => {
       r.t += dt;
@@ -579,6 +564,15 @@ export class EggSpawner {
       sh.mesh.scale.setScalar(Math.max(0.01, 1 - Math.max(0, sh.t - 1) * 2.5));
       return true;
     });
+  }
+
+  // Picked up (someone carries it off on their head): it leaves its nest without bursting, and grows
+  // back in RESPAWN seconds like a broken one.
+  lift(e) {
+    if (e.broken) return;
+    e.broken = true;
+    e.respawn = EggSpawner.RESPAWN;
+    this.hpBar(e, false);
   }
 
   // The eggs out right now that can be hit.

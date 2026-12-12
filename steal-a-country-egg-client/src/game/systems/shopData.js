@@ -5,12 +5,42 @@
 // Prices are set against what the game pays: Stage 1's pets earn about $10-$50/s each, so the
 // cheapest things cost a few minutes of a full Stage 1 frame, and the dearest need the later stages.
 
+// Game passes (permanent). Bought with cash, like everything in the game.
 export const PASSES = [
-  { id: 'swing', title: 'x2 Swing', line1: 'Swing hammer', line2: ['2x', ' Faster!'], price: 25_000, theme: 'blue', art: 'hammer' },
-  { id: 'cash', title: 'x2 Cash', line1: '', line2: ['Earn ', '2x', ' Money!'], price: 60_000, theme: 'green', art: 'cash' },
+  { id: 'cash', title: 'x2 Money', price: 60_000, theme: 'money', icon: 'cash' },
+  { id: 'luck', title: 'x2 Luck', price: 400_000, theme: 'luck', icon: 'clover' },
+  { id: 'goldbat', title: 'Golden Bat', price: 1_500_000, theme: 'bat', icon: 'goldbat', line: 'Reach further, hit harder!' },
+  { id: 'megatrap', title: 'Mega Traps', price: 900_000, theme: 'trap', icon: 'trap', line: '5 traps, 6s hold!' },
+];
+// the Strength Multiplier card: a pass of its own (every bit of Strength you get is doubled)
+export const STRENGTH_MULT = { id: 'strength', price: 250_000 };
+// Server Luck: for 15 minutes every egg you open rolls twice and keeps the rarer pet
+export const LUCK = { id: 'luck', minutes: 15, price: 50_000 };
+
+// Packs: a pet, a Money boost and Strength in one. The Starter Pack can be bought once.
+export const PACKS = [
+  { id: 'starter', title: 'STARTER PACK!', tag: 'ONE-TIME', once: true, pet: { zone: 2, rarity: 'Rare' }, boost: { id: 'cash', mins: 30, label: 'x2 Money' }, strength: 150_000, price: 75_000, theme: 'aqua' },
+  { id: 'pro', title: 'PRO PACK!', tag: 'POPULAR', pet: { zone: 4, rarity: 'Epic' }, boost: { id: 'cash', mins: 120, label: 'x2 Money' }, strength: 2_000_000, price: 2_500_000, theme: 'sky' },
+  { id: 'secret', title: 'SECRET PACK!', tag: 'BEST VALUE', pet: { zone: 6, rarity: 'Legendary' }, boost: { id: 'cash3', mins: 120, label: 'x3 Money' }, strength: 100_000_000, price: 150_000_000, theme: 'violet' },
 ];
 
-// The dumbbell: each level adds this much strength to every hammer hit ("per rep").
+// The Crown Egg (limited time): opens into one of five rare pets, by chance
+export const CROWN_EGG = {
+  ends: Date.UTC(2027, 0, 1),
+  pool: [
+    { zone: 5, rarity: 'Epic', chance: 50 },
+    { zone: 6, rarity: 'Epic', chance: 30 },
+    { zone: 7, rarity: 'Legendary', chance: 14 },
+    { zone: 8, rarity: 'Legendary', chance: 5 },
+    { zone: 9, rarity: 'Mythic', chance: 1 },
+  ],
+  buys: [{ n: 10, price: 9_000_000, label: '10 Eggs' }, { n: 3, price: 3_000_000, label: '3 Eggs' }, { n: 1, price: 1_100_000, label: '1 Egg' }],
+};
+
+// Random Country: a random pet from any stage you have reached; dearer the further you have got
+export const randomCountryPrice = (topZone) => Math.round(15_000 * Math.pow(4, Math.max(0, topZone - 1)));
+
+// The old dumbbell levels (no longer sold: the lifting spot is gone). Kept for old saves' levels.
 export const DUMBBELLS = [
   { name: 'Basic', perRep: 1, price: 0, plates: '#3a3a44', bar: '#c8c8d0' },
   { name: 'Desert', perRep: 5, price: 5_000, plates: '#e8843a', bar: '#ffd23a' },
@@ -27,21 +57,24 @@ export const DUMBBELLS = [
 ];
 
 export const STRENGTH_PACKS = [
-  { id: 's1', amount: 150_000, price: 250_000, art: 'one' },
-  { id: 's2', amount: 1_000_000, price: 1_500_000, art: 'two', tag: 'BEST SELLING!' },
-  { id: 's3', amount: 10_000_000, price: 12_000_000, art: 'three' },
-  { id: 's4', amount: 50_000_000, price: 50_000_000, art: 'pile' },
-  { id: 's5', amount: 250_000_000, price: 200_000_000, art: 'rack' },
-  { id: 's6', amount: 1_000_000_000, price: 650_000_000, art: 'chest', tag: 'BEST DEAL!' },
+  { id: 's1', amount: 50_000, price: 75_000, art: 1 },
+  { id: 's2', amount: 150_000, price: 200_000, art: 2 },
+  { id: 's3', amount: 500_000, price: 600_000, art: 3 },
+  { id: 's4', amount: 2_000_000, price: 2_200_000, art: 4 },
+  { id: 's5', amount: 10_000_000, price: 10_000_000, art: 5 },
+  { id: 's6', amount: 100_000_000, price: 80_000_000, art: 6 },
+  { id: 's7', amount: 1_000_000_000, price: 650_000_000, art: 7 },
 ];
 
 // paid in strength (💪), not cash
 export const MONEY_PACKS = [
-  { id: 'm1', amount: 100_000, strength: 50_000, art: 'stack' },
-  { id: 'm2', amount: 500_000, strength: 200_000, art: 'stacks' },
-  { id: 'm3', amount: 2_000_000, strength: 700_000, art: 'heap' },
-  { id: 'm4', amount: 20_000_000, strength: 6_000_000, art: 'bag', wide: true },
-  { id: 'm5', amount: 100_000_000, strength: 25_000_000, art: 'treasure', wide: true },
+  { id: 'm1', amount: 10_000, strength: 5_000, art: 1 },
+  { id: 'm2', amount: 100_000, strength: 40_000, art: 2 },
+  { id: 'm3', amount: 1_000_000, strength: 350_000, art: 3 },
+  { id: 'm4', amount: 10_000_000, strength: 3_000_000, art: 4 },
+  { id: 'm5', amount: 100_000_000, strength: 25_000_000, art: 5 },
+  { id: 'm6', amount: 1_000_000_000, strength: 200_000_000, art: 6 },
+  { id: 'm7', amount: 10_000_000_000, strength: 1_600_000_000, art: 7 },
 ];
 
 export const POTION_MINUTES = 15;
@@ -50,6 +83,19 @@ export const POTIONS = [
   { id: 'cash', mult: '2', label: 'Cash', price: 50_000, theme: 'green' },
   { id: 'strength', mult: '2', label: 'Strength', price: 40_000, theme: 'red' },
 ];
+
+// The Christmas Shop stall
+export const CHRISTMAS = [
+  { id: 'xcash', title: '2X Money', kind: 'potion', potion: 'cash', mins: 30, price: 40_000, icon: 'cash', note: 'Lasts 30 mins' },
+  { id: 'xstrength', title: '2X Strength', kind: 'potion', potion: 'strength', mins: 30, price: 30_000, icon: 'dumbbell', note: 'Lasts 30 mins' },
+  { id: 'king', title: 'King Egg', kind: 'crown', price: 1_100_000, icon: 'kingegg' },
+  { id: 'random', title: 'Random Country', kind: 'random', icon: 'mystery' },
+  { id: 'goldbat', title: 'Golden Bat', kind: 'pass', price: 1_500_000, icon: 'goldbat', note: 'PERMANENT!' },
+  { id: 'megatrap', title: 'Mega Traps', kind: 'pass', price: 900_000, icon: 'trap', note: 'PERMANENT!' },
+];
+
+// Selling a pet at the Sell stall pays this much
+export const sellValue = (item) => Math.max(10, Math.round((item.money || 0) * 90));
 
 // Codes: each works once.
 export const CODES = {
@@ -72,49 +118,33 @@ export const PLAYTIME_GIFTS = [
   [90, 39_400, 'red'], [120, 56_400, 'red'], [165, 67_600, 'gold'], [210, 84_600, 'gold'],
 ].map(([min, cash, color]) => ({ at: min * 60, cash, color }));
 
-// ---------------------------------------------------------------- the Hammer Shop (by the Starting Place's left stall)
-// damage: what one hit takes off an egg (plus a little from your Strength). Each stage's eggs are as
-// tough as that stage's hammer hits (ZONE_HP), so a better hammer is how you break later eggs quickly.
-// bg: the card's colours; the 3D model is built in entities/Hammer.js.
-export const HAMMER_SHOP = [
-  { id: 'starter', name: 'Starter Hammer', rarity: 'Common', damage: 5, price: 0, bg: ['#7ad83a', '#2f9a2a'] },
-  { id: 'tiki', name: 'Tiki Hammer', rarity: 'Uncommon', damage: 50, price: 2_500, bg: ['#3ad8a0', '#1a7a5a'] },
-  { id: 'gorilla', name: 'Gorilla Fist Hammer', rarity: 'Uncommon', damage: 225, price: 155_000, bg: ['#c8a83a', '#3a8a3a'] },
-  { id: 'scarab', name: 'Scarab Hammer', rarity: 'Rare', damage: 4_500, price: 7_500_000, bg: ['#3ab8c8', '#e8b83a'] },
-  { id: 'frost', name: 'Frost Hammer', rarity: 'Epic', damage: 20_500, price: 36_000_000, bg: ['#8ad0ff', '#2a6ad8'] },
-  { id: 'narwhal', name: 'Narwhal Hammer', rarity: 'Epic', damage: 92_300, price: 110_000_000, bg: ['#c8f4ff', '#3ab8d8'] },
-  { id: 'coral', name: 'Coral Hammer', rarity: 'Legendary', damage: 415_000, price: 470_000_000, bg: ['#3a8af0', '#1a3aa8'] },
-  { id: 'megalodon', name: 'Megalodon Hammer', rarity: 'Legendary', damage: 1_800_000, price: 1_500_000_000, bg: ['#e8f4ff', '#2a5ad8'] },
-  { id: 'fossil', name: 'Fossil Hammer', rarity: 'Mythic', damage: 8_400_000, price: 6_300_000_000, bg: ['#ffa83a', '#e83a4a'] },
-  { id: 'magma', name: 'Magma Hammer', rarity: 'Cosmic', damage: 38_000_000, price: 27e9, bg: ['#ff6a1a', '#8a1a0a'] },
-  { id: 'hellfire', name: 'Hellfire Hammer', rarity: 'Secret', damage: 170_000_000, price: 120e9, bg: ['#8a0a1a', '#1a0a10'] },
-  { id: 'blossom', name: 'Blossom Hammer', rarity: 'Eternal', damage: 760_000_000, price: 520e9, bg: ['#ffb0d8', '#e85aa0'] },
-  { id: 'halo', name: 'Halo Hammer', rarity: 'Divine', damage: 3.4e9, price: 2.3e12, bg: ['#fff4c0', '#ffc23a'] },
-  { id: 'candy', name: 'Candy Hammer', rarity: 'Divine', damage: 15e9, price: 10e12, bg: ['#ff8ad0', '#5ac8ff'] },
-  { id: 'galaxy', name: 'Galaxy Hammer', rarity: 'Divine', damage: 68e9, price: 45e12, bg: ['#6a3ad8', '#1a0a4a'] },
-  { id: 'crystal', name: 'Crystal Hammer', rarity: 'Divine', damage: 300e9, price: 200e12, bg: ['#c8b8ff', '#5ae8ff'] },
+// ---------------------------------------------------------------- Daily Rewards
+// One reward a day, 7 days in a row (the popup opens by itself when you join and today's is waiting).
+// Miss a day and the streak starts again from Day 1; after Day 7 it goes round again.
+export const DAILY_REWARDS = [
+  { day: 1, kind: 'boost', boost: 'cash', mins: 30, label: 'x2 Money 30m', icon: 'cash', theme: 'pink' },
+  { day: 2, kind: 'pet', pet: 'Japan', label: 'Japan', theme: 'magenta' },
+  { day: 3, kind: 'strength', amount: 100_000, label: '+100K Strength', icon: 'dumbbell', theme: 'cyan' },
+  { day: 4, kind: 'boost', boost: 'cash3', mins: 120, label: 'x3 Money 2h', icon: 'cash', theme: 'cyan' },
+  { day: 5, kind: 'pet', pet: 'China', label: 'China', theme: 'orange' },
+  { day: 6, kind: 'strength', amount: 500_000, label: '+500K Strength', icon: 'dumbbell', theme: 'orange' },
+  { day: 7, kind: 'pet', pet: 'India', label: 'Divine India', theme: 'grand' },
 ];
-export const HAMMER_BY_ID = Object.fromEntries(HAMMER_SHOP.map((h) => [h.id, h]));
 
-// How tough each stage's eggs are: the damage of the hammer meant for that stage (an egg takes about
-// 8 to 30 of its hits). Stage 1 is the Starter Hammer's.
-export const ZONE_HP = [5, 225, 4_500, 20_500, 415_000, 8_400_000, 38e6, 170e6, 760e6, 3.4e9, 15e9, 68e9];
-
-// ---------------------------------------------------------------- the Aura Shop (by the right stall)
-// mult: every bit of Strength you gain (lifting and hitting) is multiplied by it. colors: its flames.
+// ---------------------------------------------------------------- the Trail Shop (by the right stall)
+// A trail streams out behind you as you run. mult: every bit of Strength you gain is multiplied by it.
+// (The ids are the old auras', so trails bought before carry over.)
 export const AURA_SHOP = [
-  { id: 'meadow', name: 'Meadow Aura', rarity: 'Common', mult: 1.5, price: 5_000, bg: ['#7ad83a', '#2f9a2a'], colors: ['#8aff5a', '#d8ff9a', '#3fd83a'] },
-  { id: 'jungle', name: 'Jungle Aura', rarity: 'Uncommon', mult: 2, price: 300_000, bg: ['#3ad8a0', '#1a7a5a'], colors: ['#3ae8a8', '#a8ffe0', '#1fb878'] },
-  { id: 'pharaoh', name: 'Pharaoh Aura', rarity: 'Rare', mult: 2.5, price: 4_400_000, bg: ['#ffd23a', '#e89a1a'], colors: ['#ffd23a', '#fff2a8', '#ffae1a'] },
-  { id: 'frost', name: 'Frost Aura', rarity: 'Epic', mult: 3, price: 57_000_000, bg: ['#a8dcff', '#3a8ae8'], colors: ['#ffffff', '#bfe8ff', '#7ad0ff'] },
-  { id: 'tidal', name: 'Tidal Aura', rarity: 'Legendary', mult: 3.5, price: 830_000_000, bg: ['#3ab0ff', '#1a4ab8'], colors: ['#5ae0ff', '#2a9aff', '#d8f8ff'] },
-  { id: 'primal', name: 'Primal Aura', rarity: 'Mythic', mult: 4, price: 11e9, bg: ['#ff9a2a', '#d8641a'], colors: ['#ff9a2a', '#ffd23a', '#ff5a1a'] },
-  { id: 'magma', name: 'Magma Aura', rarity: 'Cosmic', mult: 5, price: 170e9, bg: ['#ff3a2a', '#8a0a0a'], colors: ['#ff3a1a', '#ff8a1a', '#ffd23a'] },
-  { id: 'hellfire', name: 'Hellfire Aura', rarity: 'Secret', mult: 7, price: 2.2e12, bg: ['#6a0a14', '#1a0408'], colors: ['#ff1a3a', '#ff5a6a', '#8a0a1a'] },
-  { id: 'sakura', name: 'Sakura Aura', rarity: 'Eternal', mult: 10, price: 28e12, bg: ['#ff8ac8', '#e84a98'], colors: ['#ffffff', '#ffc0e0', '#ff7ab8'] },
-  { id: 'heaven', name: 'Heaven Aura', rarity: 'Divine', mult: 14, price: 360e12, bg: ['#fff8d8', '#ffc83a'], colors: ['#fff4c0', '#ffffff', '#ffd23a'] },
-  { id: 'candy', name: 'Candy Aura', rarity: 'Divine', mult: 20, price: 4.6e15, bg: ['#ff8ad0', '#5ac8ff'], colors: ['#ff5aa8', '#5ac8ff', '#ffd23a'] },
-  { id: 'galaxy', name: 'Galaxy Aura', rarity: 'Divine', mult: 28, price: 60e15, bg: ['#5a2ab8', '#120830'], colors: ['#8a5aff', '#5ae0ff', '#ff5ad8'] },
-  { id: 'crystal', name: 'Crystal Aura', rarity: 'Divine', mult: 40, price: 800e15, bg: ['#d8c8ff', '#5ae8ff'], colors: ['#c8b8ff', '#5ae8ff', '#ffffff'] },
+  { id: 'meadow', name: 'Grey Trail', rarity: 'Common', mult: 1.5, price: 100, bg: ['#e8eaf0', '#9aa0ac'], colors: ['#ffffff', '#c8ccd8'] },
+  { id: 'jungle', name: 'Green Trail', rarity: 'Uncommon', mult: 2, price: 5_000, bg: ['#a8ff8a', '#3fd83a'], colors: ['#c8ff9a', '#5ae84a'] },
+  { id: 'pharaoh', name: 'Blue Trail', rarity: 'Rare', mult: 2.5, price: 75_000, bg: ['#a8e8ff', '#3aa8f0'], colors: ['#bff0ff', '#4ab8ff'] },
+  { id: 'frost', name: 'Purple Trail', rarity: 'Epic', mult: 3, price: 1_500_000, bg: ['#f0c8ff', '#a86af8'], colors: ['#f8d8ff', '#b07aff'] },
+  { id: 'tidal', name: 'Gold Trail', rarity: 'Legendary', mult: 3.5, price: 30_000_000, bg: ['#fff4b0', '#ffc928'], colors: ['#fff8c8', '#ffd23a'] },
+  { id: 'primal', name: 'Red Trail', rarity: 'Mythic', mult: 4, price: 750_000_000, bg: ['#ffc880', '#ff4a3a'], colors: ['#ffd88a', '#ff4a3a'] },
+  { id: 'magma', name: 'Cosmic Trail', rarity: 'Cosmic', mult: 5, price: 20e9, bg: ['#c8e8ff', '#6a7aff'], colors: ['#d8f0ff', '#7a8aff'] },
+  { id: 'hellfire', name: 'Rainbow Trail', rarity: 'Secret', mult: 7, price: 500e9, bg: ['#5affc8', '#ff8ad8'], colors: ['#ff5a5a', '#ffd23a', '#5aff7a', '#5ac8ff', '#c86aff'] },
+  { id: 'sakura', name: 'Ice Trail', rarity: 'Eternal', mult: 10, price: 12.5e12, bg: ['#ffffff', '#9ae8ff'], colors: ['#ffffff', '#a8f0ff'] },
+  { id: 'heaven', name: 'Shadow Trail', rarity: 'Divine', mult: 14, price: 300e12, bg: ['#c86aff', '#3a3448'], colors: ['#e8b8ff', '#4a4058'] },
+  { id: 'candy', name: 'Aurora Trail', rarity: 'Celestial', mult: 20, price: 5e15, bg: ['#ffb8f0', '#5affe8'], colors: ['#ffc8f0', '#a8b8ff', '#5affe8'] },
 ];
 export const AURA_BY_ID = Object.fromEntries(AURA_SHOP.map((a) => [a.id, a]));

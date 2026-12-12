@@ -5,6 +5,8 @@
 
 import * as THREE from 'three';
 import { partMat } from '../util/stageKit.js';
+import { ZONE_EGGS } from '../../shared/gameData.js';
+import { buildBall, animateBall } from './CountryBall.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const box = (parent, w, h, d, color, x, y, z, extra) => {
@@ -19,8 +21,8 @@ const joint = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set
 // ------------------------------------------------------------------ the pets of each stage
 
 // species: how it is built; c: its colours (main, second, extra); w: how often it hatches
-export const RARITY_WEIGHT = { Common: 50, Uncommon: 26, Rare: 14, Epic: 7, Legendary: 2.6, Mythic: 0.4 };
-export const RARITY_MULT = { Common: 1, Uncommon: 1.6, Rare: 2.6, Epic: 4.5, Legendary: 8, Mythic: 15 };
+export const RARITY_WEIGHT = { Common: 50, Uncommon: 26, Rare: 14, Epic: 7, Legendary: 2.6, Mythic: 0.4, Cosmic: 0.3, Secret: 0.2, Eternal: 0.1, Divine: 0.05 };
+export const RARITY_MULT = { Common: 1, Uncommon: 1.6, Rare: 2.6, Epic: 4.5, Legendary: 8, Mythic: 15, Cosmic: 25, Secret: 40, Eternal: 60, Divine: 100 };
 
 // Optional extras on a pet:
 //   mix: more colours (feathers, spots, stripes) so it is not one flat colour
@@ -29,7 +31,8 @@ export const RARITY_MULT = { Common: 1, Uncommon: 1.6, Rare: 2.6, Epic: 4.5, Leg
 //   for flyers: beak ('hook' | 'big' | 'short' | 'cone'), tail ('long' | 'short' | 'wide' | 'fan' | 'flame'),
 //     headC, cheek, crest, owl, neck, legC, eyeRing
 // Birds really fly: they lift off and flap when they move, and land and fold their wings when they stop.
-export const ZONE_PETS = {
+// The animals pets of before (kept so old saves still load them).
+const ANIMAL_PETS = {
   1: [
     { name: 'Puppy', species: 'dog', c: ['#f2a23c', '#ffe0b0', '#7a3e1e'], rarity: 'Common', icon: '🐶' },
     { name: 'Bunny', species: 'bunny', c: ['#ffffff', '#ffc4d8', '#ff8aa8'], rarity: 'Common', icon: '🐰' },
@@ -142,6 +145,16 @@ export const ZONE_PETS = {
   ],
 };
 
+// What hatches now: country balls, one for each country egg of each stage (its flag, its face, its
+// country's hat). kind: the egg kind it comes out of.
+export const BALL_NAME = (egg) => egg.name.replace(/ Egg$/, '') + (egg.flag ? '' : ' Ball');
+export const ZONE_PETS = {};
+for (const [zone, eggs] of Object.entries(ZONE_EGGS)) {
+  ZONE_PETS[zone] = eggs.map((e) => ({ name: BALL_NAME(e), species: 'ball', kind: e, c: [e.color, '#ffffff', '#16121a'], rarity: e.rarity, icon: '🌐' }));
+}
+// the ball that hatches out of an egg kind
+export const ballFor = (kindId) => { for (const l of Object.values(ZONE_PETS)) for (const p of l) if (p.kind.id === kindId) return PET_BY_NAME[p.name]; return null; };
+
 // Pick a pet for an egg of this zone, weighted by rarity.
 export function rollPet(zoneId, rand = Math.random) {
   const pool = ZONE_PETS[zoneId] || ZONE_PETS[1];
@@ -156,6 +169,7 @@ export function rollPet(zoneId, rand = Math.random) {
 // A pet's rig. Returns a Group (feet on y = 0, facing +z) with userData:
 //   legs: [{ j, side, front }] to swing, back: how high its back is (where a rider sits)
 export function buildPet(pet) {
+  if (pet.species === 'ball') return buildBall(pet.kind);
   const g = new THREE.Group();
   const [A, B, C] = pet.c;
   const mix = pet.mix || [A, B, C];
@@ -560,6 +574,7 @@ export function buildPet(pet) {
 // while they move and land when they stop, and shiny pets twinkle.
 export function animatePet(g, dt, speed) {
   const ud = g.userData;
+  if (ud.ball) { animateBall(g, dt, speed); return; }
   const k = Math.min(1, speed / 6);
   ud.walk += dt * (2 + speed * 0.5);
   ud.clock = (ud.clock || 0) + dt;
@@ -594,5 +609,6 @@ export function animatePet(g, dt, speed) {
 
 // Every pet by name, and which zone it hatches in.
 export const PET_BY_NAME = {};
+for (const [zone, list] of Object.entries(ANIMAL_PETS)) for (const p of list) PET_BY_NAME[p.name] = { ...p, zone: Number(zone) };
 for (const [zone, list] of Object.entries(ZONE_PETS)) for (const p of list) PET_BY_NAME[p.name] = { ...p, zone: Number(zone) };
-export const PET_COUNT = Object.keys(PET_BY_NAME).length;
+export const PET_COUNT = Object.values(ZONE_PETS).reduce((a, l) => a + l.length, 0);
