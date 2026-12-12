@@ -1,64 +1,54 @@
-// The Hammer Shop and the Aura Shop: the popups of the two stalls in the Starting Place. A row of
-// cards you scroll sideways, each with the item's name and rarity, its 3D picture on bright rays, what
-// it does (damage per hit / strength multiplier) and its button: the price (green when you can
-// afford it, red when you can't), EQUIP once you own it, or EQUIPPED. Bought with your cash.
+// The Trail Shop: the popup of the Trails stall in the Starting Place. An orange checkered title bar,
+// which trail you wear, then a row of cards you scroll sideways: each trail's name and rarity, its 3D
+// picture (a runner and its trail), its Strength multiplier and its button: the price (green when you
+// can afford it, red when you can't), EQUIP once you own it, or EQUIPPED. Bought with your cash.
 
 import { useEffect, useRef, useState } from 'react';
 import { formatMoney, RARITY_COLOR } from '../shared/gameData.js';
-import { HAMMER_SHOP, AURA_SHOP } from '../game/systems/shopData.js';
-import { hammerIcon, auraIcon } from './gearIcons.js';
-import { FlexIcon } from './art.jsx';
-import './gearshop.css';
+import { AURA_SHOP, AURA_BY_ID } from '../game/systems/shopData.js';
+import { icon3d } from './icons3d.js';
 
+const I3 = ({ name, className = '' }) => <img className={`i3d ${className}`} src={icon3d(name)} alt="" draggable="false" />;
 const short = (n) => formatMoney(n).slice(1);
+const rc = (r) => RARITY_COLOR[r] || (r === 'Celestial' ? '#ff9ae8' : '#ffffff');
 
-export default function GearShop({ kind, ui, act, onClose }) {
-  const hammer = kind === 'hammer';
-  const items = hammer ? HAMMER_SHOP : AURA_SHOP;
+export default function GearShop({ ui, act, onClose }) {
   const econ = ui.econ || {};
   const cash = ui.stats?.cash || 0;
-  const owned = new Set(hammer ? econ.hammers || ['starter'] : econ.auras || []);
-  const equipped = hammer ? econ.hammer || 'starter' : econ.aura || '';
+  const owned = new Set(econ.auras || []);
+  const equipped = econ.aura || '';
   const row = useRef(null);
-  const [bar, setBar] = useState({ left: 0, width: 1 });
+  const [bar, setBar] = useState({ left: 0, width: 100 });
   const onScroll = () => {
     const el = row.current;
     if (!el) return;
-    const w = el.clientWidth / el.scrollWidth;
-    setBar({ left: (el.scrollLeft / el.scrollWidth) * 100, width: w * 100 });
+    setBar({ left: (el.scrollLeft / el.scrollWidth) * 100, width: (el.clientWidth / el.scrollWidth) * 100 });
   };
-  useEffect(() => { onScroll(); const r = () => onScroll(); window.addEventListener('resize', r); return () => window.removeEventListener('resize', r); }, []);
-  const next = items.find((it) => !owned.has(it.id)); // the arrow points at the next one to get
+  useEffect(() => { onScroll(); window.addEventListener('resize', onScroll); return () => window.removeEventListener('resize', onScroll); }, []);
+  const next = AURA_SHOP.find((it) => !owned.has(it.id));
 
   return (
     <div className="popup-wrap" onPointerDown={(e) => e.stopPropagation()}>
-      <div className={`popup gear-shop ${kind}`}>
-        <header className={hammer ? 'blue' : 'purple'}><h1>{hammer ? 'Hammer Shop' : 'Aura Shop'}</h1><button type="button" className="close" onClick={onClose}>✕</button></header>
-        <div className="gear-body">
-          <div className="gear-row" ref={row} onScroll={onScroll}>
-            {items.map((it) => {
-              const has = owned.has(it.id), on = equipped === it.id, can = cash >= it.price;
-              return (
-                <div key={it.id} className={`gear-card ${on ? 'on' : ''}`} style={{ '--c1': it.bg[0], '--c2': it.bg[1] }}>
-                  <b className="g-name">{it.name}</b>
-                  <span className="g-rarity" style={{ color: RARITY_COLOR[it.rarity] }}>{it.rarity}</span>
-                  <div className="g-art"><img src={hammer ? hammerIcon(it.id) : auraIcon(it)} alt="" draggable="false" /></div>
-                  <div className="g-stat">
-                    {hammer ? <img className="g-mini" src={hammerIcon('starter')} alt="" /> : <span className="g-flex"><FlexIcon /></span>}
-                    {hammer ? <><em>{short(it.damage)}</em> Damage</> : <><em>x{it.mult}</em> Strength</>}
-                    {next === it && !has && <i className="g-arrow" aria-hidden="true">⬇</i>}
-                  </div>
-                  <div className="g-buy">
-                    {on ? <button type="button" className="g-btn grey" disabled>EQUIPPED</button>
-                      : has ? <button type="button" className="g-btn blue" onClick={() => act(hammer ? 'equipHammer' : 'equipAura', it.id)}>EQUIP</button>
-                        : <button type="button" className={`g-btn ${can ? 'green' : 'red'}`} onClick={() => act(hammer ? 'buyHammer' : 'buyAura', it.id)}>${short(it.price)}</button>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <div className="gear-scroll"><i style={{ left: `${bar.left}%`, width: `${Math.max(12, bar.width)}%` }} /></div>
+      <div className="v2-pop trail2">
+        <header className="v2-head orange"><h1>TRAIL SHOP</h1><button type="button" className="v2-x" onClick={onClose}>✕</button></header>
+        <div className="trail2-now">{equipped ? <>Equipped: <b style={{ color: rc(AURA_BY_ID[equipped]?.rarity) }}>{AURA_BY_ID[equipped]?.name}</b></> : 'No Trail Equipped'}</div>
+        <div className="trail2-row" ref={row} onScroll={onScroll} onWheel={(e) => { if (row.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) row.current.scrollLeft += e.deltaY; }}>
+          {AURA_SHOP.map((it) => {
+            const has = owned.has(it.id), on = equipped === it.id, can = cash >= it.price;
+            return (
+              <div key={it.id} className={`tcard ${on ? 'on' : ''}`} style={{ '--c1': it.bg[0], '--c2': it.bg[1], '--rc': rc(it.rarity) }}>
+                <b className="t-name">{it.name}</b>
+                <span className="t-rar">{it.rarity}</span>
+                <div className="t-art"><i className="rays" /><I3 name={`trail:${it.colors[0]},${it.colors[it.colors.length - 1]}`} /></div>
+                <div className="t-mult"><I3 name="dumbbell" className="xs" /><em>x{it.mult}</em> Strength{next === it && !has && <i className="t-arrow">⬇</i>}</div>
+                {on ? <button type="button" className="v2-buy grey" disabled>EQUIPPED</button>
+                  : has ? <button type="button" className="v2-buy blue" onClick={() => act('equipAura', it.id)}>EQUIP</button>
+                    : <button type="button" className={`v2-buy ${can ? 'green' : 'red'}`} onClick={() => act('buyAura', it.id)}><I3 name="cash" className="xs" />${short(it.price)}</button>}
+              </div>
+            );
+          })}
         </div>
+        <div className="trail2-scroll"><i style={{ left: `${bar.left}%`, width: `${Math.max(10, bar.width)}%` }} /></div>
       </div>
     </div>
   );

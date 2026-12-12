@@ -1,0 +1,58 @@
+/* Fitting every popup and the HUD to every screen (loaded last, so it wins over the older sheets).
+   responsive.js sets --vw / --vh (the real screen, in px), --pop (how much the popups are zoomed),
+   --ui (the HUD's scale) and --left-h (the left button column's height, unscaled).
+
+   The popups are zoomed by --pop, and inside a zoomed box every length is zoomed too, screen units
+   (vw / vh) included: "92vw" there came out at 92% of the screen times --pop, so on phones the popups
+   shrank to a third of the screen. Sizes taken from the screen are worked out here from --vw / --vh and
+   divided by --pop, so after the zoom they are exactly that share of the real screen. */
+
+html {
+  --sw: calc(var(--vw, 100vw) / var(--pop, 1));                                         /* the screen's width, in popup px */
+  --room-h: calc((var(--vh, 100vh) - var(--top) - var(--edge-b) - 12px) / var(--pop, 1)); /* the height a popup may use */
+}
+
+/* popups sit over everything in the HUD (the guide message and the hotbar no longer show through) */
+html .popup-wrap { z-index: 25; }
+html .hud:has(.popup-wrap) .hud-bottom, html .hud:has(.popup-wrap) .world-prompt { visibility: hidden; }
+
+/* ---------------------------------------------------------------- widths: never wider than the screen */
+html .popup-wrap .v2-pop { max-width: calc(var(--sw) * 0.96); max-height: var(--room-h); min-height: 0; }
+html .popup-wrap .v2-pop.daily { width: min(690px, calc(var(--sw) * 0.96)); }
+html .popup-wrap .shop2 { width: min(760px, calc(var(--sw) * 0.96)); }
+html .popup-wrap .index2 { width: min(860px, calc(var(--sw) * 0.96)); }
+html .popup-wrap .trail2 { width: min(860px, calc(var(--sw) * 0.96)); }
+html .popup-wrap .xmas2 { width: min(700px, calc(var(--sw) * 0.96)); }
+html .popup-wrap .sell2 { width: min(760px, calc(var(--sw) * 0.96)); }
+html .popup-wrap .random-pop { width: min(380px, calc(var(--sw) * 0.96)); }
+/* Playtime Gifts: its title and round close button stick out past its edges, so it keeps room round it */
+html .popup-wrap > .playtime { max-width: calc(var(--vw, 100vw) * 0.86 / (var(--pop, 1) * 0.86)); margin-top: 40px; overflow: visible; }
+html .popup-wrap .popup { max-width: calc(var(--sw) * 0.96); max-height: var(--room-h); }
+
+/* ---------------------------------------------------------------- heights: the body scrolls, the title bar stays */
+html .popup-wrap .dr-body, html .popup-wrap .shop2-body, html .popup-wrap .xmas2-grid, html .popup-wrap .random-body,
+html .popup-wrap .index2-layout, html .popup-wrap .index2-list, html .popup-wrap .side2-body {
+  min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y;
+}
+html .popup-wrap .trail2-row { touch-action: pan-x; }
+html .popup-wrap .v2-head { flex-shrink: 0; }
+/* the sell list: its middle scrolls, the total and SELL stay at the bottom */
+html .popup-wrap .sell2 > :not(.v2-head):not(:last-child) { min-height: 0; overflow-y: auto; }
+
+/* the Country Index: its footer (Collected / Claim All) sits under it, so the popup leaves room for it */
+html .popup-wrap .index2-wrap { max-height: var(--room-h); max-width: calc(var(--sw) * 0.96); min-height: 0; }
+html .popup-wrap .index2-wrap .index2 { max-height: calc(var(--room-h) - 96px); }
+html .popup-wrap .index2-foot { flex-shrink: 0; flex-wrap: wrap; justify-content: center; }
+html .popup-wrap .index2-foot .collected { min-width: 0; }
+
+/* the Shop: its tabs beside it (or under it, upright), the popup leaves room for them */
+html .popup-wrap .v2-shop-wrap { max-height: var(--room-h); max-width: calc(var(--sw) * 0.98); min-height: 0; }
+html.portrait .popup-wrap .v2-shop-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+html.portrait .popup-wrap .v2-shop-wrap .shop2 { max-height: calc(var(--room-h) - 90px); }
+html.portrait .popup-wrap .shop-tabs { flex-direction: row; flex-wrap: wrap; justify-content: center; margin-top: 0; gap: 6px 14px; }
+html .popup-wrap .shop2 .card { max-width: 100%; box-sizing: border-box; overflow: hidden; }
+
+/* ---------------------------------------------------------------- the HUD on touch screens */
+html.touch .slow2 { display: none; } /* the joystick walks slowly when pushed a little */
+/* upright phones: the stats go right under the left buttons, whatever their height */
+html.touch.portrait .hud .hud-stats, html.touch.portrait .hud.v2 .hud-stats { top: calc(var(--top) + (170px + var(--left-h, 300px) + 10px) * var(--ui)); }

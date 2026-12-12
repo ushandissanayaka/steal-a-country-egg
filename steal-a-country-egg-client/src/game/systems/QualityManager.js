@@ -12,18 +12,22 @@
 // the player and everything near them stay sharp at every tier. What the low tiers save on is the
 // extra sharpness of high-DPI screens, shadows, how far away things are drawn (a soft fog hides
 // the cut-off), and how often far-off scenery animates.
+//
+// fx: how much of the effects to show (treadmill smoke and lightning, confetti); 1 = all of it.
+// animNear: other players nearer than this animate every frame, farther ones every third frame,
+// and players out in the fog are not drawn at all.
 
 import * as THREE from 'three';
 import { setBeanstalkHaze } from '../entities/Beanstalks.js';
 
 export const TIERS = [
   // Lite: for very weak phones and very poor connections; still never below the screen's own pixels
-  { name: 'Lite', dpr: 1, shadows: false, shadowMap: 512, fogNear: 170, fogFar: 470, far: 560, stageNear: 450, farAnimEvery: 1, haze: [170, 470, 1] },
+  { name: 'Lite', dpr: 1, shadows: false, shadowMap: 512, fogNear: 170, fogFar: 470, far: 560, stageNear: 450, farAnimEvery: 1, haze: [170, 470, 1], fx: 0.35, animNear: 110 },
   // haze: the mist over the far scenery outside the walls (the giant beanstalks): [starts, thickest, how thick]
-  { name: 'Low', dpr: 1, shadows: false, shadowMap: 512, fogNear: 240, fogFar: 640, far: 760, stageNear: 650, farAnimEvery: 1, haze: [240, 640, 1] },
-  { name: 'Medium', dpr: 1.25, shadows: true, shadowMap: 1024, fogNear: 330, fogFar: 950, far: 1150, stageNear: 900, farAnimEvery: 1, haze: [330, 950, 1] },
-  { name: 'High', dpr: 1.5, shadows: true, shadowMap: 2048, fogNear: 420, fogFar: 1300, far: 2600, stageNear: 1100, farAnimEvery: 1, haze: [420, 2500, 1] },
-  { name: 'Ultra', dpr: 2, shadows: true, shadowMap: 2048, fogNear: 520, fogFar: 1600, far: 3000, stageNear: 1300, farAnimEvery: 1, haze: [520, 2900, 1] },
+  { name: 'Low', dpr: 1, shadows: false, shadowMap: 512, fogNear: 240, fogFar: 640, far: 760, stageNear: 650, farAnimEvery: 1, haze: [240, 640, 1], fx: 0.5, animNear: 160 },
+  { name: 'Medium', dpr: 1.25, shadows: true, shadowMap: 1024, fogNear: 330, fogFar: 950, far: 1150, stageNear: 900, farAnimEvery: 1, haze: [330, 950, 1], fx: 0.75, animNear: 260 },
+  { name: 'High', dpr: 1.5, shadows: true, shadowMap: 2048, fogNear: 420, fogFar: 1300, far: 2600, stageNear: 1100, farAnimEvery: 1, haze: [420, 2500, 1], fx: 1, animNear: 420 },
+  { name: 'Ultra', dpr: 2, shadows: true, shadowMap: 2048, fogNear: 520, fogFar: 1600, far: 3000, stageNear: 1300, farAnimEvery: 1, haze: [520, 2900, 1], fx: 1, animNear: 620 },
 ];
 
 const CHECK_EVERY = 1;     // seconds between decisions

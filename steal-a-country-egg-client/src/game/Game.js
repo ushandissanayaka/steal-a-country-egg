@@ -9,6 +9,7 @@ import { PhysicsWorld } from './systems/PhysicsWorld.js';
 import { StartingPlace } from './scenes/StartingPlace.js';
 import { LocalPlayer } from './entities/Player.js';
 import { EggHunt } from './systems/EggHunt.js';
+import { Tools } from './systems/Tools.js';
 import { Multiplayer } from '../net/Multiplayer.js';
 import { Sky } from './entities/Sky.js';
 import { preloadAvatar } from './entities/BloxityAvatar.js';
@@ -16,9 +17,11 @@ import { loadFonts } from './util/canvasText.js';
 import { WORLD, PLAZA, zoneAt, formatMoney } from '../shared/gameData.js';
 import { FRAME_SLOTS } from './systems/EggHunt.js';
 import { FRAME_LEVELS, MAX_FRAME_LEVEL } from './entities/PlayerBase.js';
-import { DUMBBELLS, FRAME_PRICES } from './systems/shopData.js';
+import { FRAME_PRICES } from './systems/shopData.js';
+import { MILL_RATE, MILL_PRICES, MILL_MAX } from './entities/Treadmill.js';
 import { bloxity } from '../bloxity/bloxity.js';
 import { QualityManager } from './systems/QualityManager.js';
+import { DayNight } from './systems/DayNight.js';
 import { sound } from './systems/Sound.js';
 import { removeBootScreen } from '../ui/boot.js';
 
@@ -57,7 +60,9 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(70, this.container.clientWidth / this.container.clientHeight, 0.5, 3000);
 
     // bright, cheerful light: a strong sun from the south-east and a sky/grass fill
-    scene.add(new THREE.HemisphereLight('#f2f8ff', '#b8e89a', 1.9));
+    const hemi = new THREE.HemisphereLight('#f2f8ff', '#b8e89a', 1.9);
+    scene.add(hemi);
+    this.hemi = hemi;
     const sun = new THREE.DirectionalLight('#fff6e0', 1.5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -79,6 +84,12 @@ export class Game {
     this.physics = new PhysicsWorld();
     this.world = new StartingPlace(scene, this.physics);
     this.world.quality = this.quality;
+    // 5 minutes of day, 5 of night; a countdown wall closes the track's opening at each change
+    this.dayNight = new DayNight({ scene, sky: this.sky, sun, hemi, physics: this.physics });
+    // at night the lamps, lanterns and torches light up (every one registered itself as the world was built)
+    // night only darkens the sky; the Starting Place's lights stay just as they are by day (no extra glare)
+    this.dayNight.onNight = (lamps, night) => { this.world.setNight?.(night); };
+    this.dayNight.applyLight();
 
     this.step('Loading your avatar', 0.7);
     await preloadAvatar();
@@ -102,15 +113,21 @@ export class Game {
     if (q.has('yaw')) this.cameraCtl.yaw = Number(q.get('yaw'));
     if (q.has('pitch')) this.cameraCtl.pitch = Number(q.get('pitch'));
     if (q.has('dist')) this.cameraCtl.distance = this.cameraCtl.targetDistance = Number(q.get('dist'));
+    // ?dn=12 puts the next day/night change 12 seconds away (&night=1: during the night)
+    if (q.has('dn')) this.dayNight.devShift(Number(q.get('dn')), q.get('night') === '1');
+    if (q.has('dn')) window.__game = this; // testing: the game, for the console
     if (q.has('board')) this.openUpgrade(this.world.pens.signs[Number(q.get('board'))]); // ?board=n opens a board's window
     this.hunt = new EggHunt(this);
     this.hunt.syncBag();
+    this.tools = new Tools(this);
+    this.tools.push();
     this.refreshBoards();
 
     // online: your frame and saved progress come from the server, and you see the other players
     this.net = new Multiplayer(this);
     this.step('Joining a server', 0.85);
     await Promise.race([this.net.start(), new Promise((r) => setTimeout(r, 15000))]);
+    setTimeout(() => this.hunt.devDemo(q), 1500); // ?balls= &inc= &popup= ... (for checking)
 
     // the top-right card: your Bloxity name and picture (or, signed out, a random name and the
     // base character's picture), the speaker and your Gems
@@ -131,16 +148,20 @@ export class Game {
     // Boxity ad breaks (it may run one at any time): the game pauses until it ends
     bloxity.onAdBreak((on) => { this.paused = on; });
 
-    // swing the hammer: left click on the world, or 1 / F
+    // clicks on the world: the frame's upgrade board, or placing a pet in your frame
     renderer.domElement.addEventListener('pointerup', this.onClick);
     renderer.domElement.addEventListener('pointerdown', this.onPress);
     renderer.domElement.addEventListener('pointermove', this.onHover);
     this.input.onKey((k) => {
-      if (k === 'Digit1' || k === 'KeyF') this.swing();
       if (k === 'KeyE' && this.hunt?.riding) this.hunt.take(); // E gets off; climbing on is a hold (see EggHunt)
+      if (k === 'Digit1') this.tools.equip('bat');   // the hotbar: 1 the bat, 2 a trap
+      if (k === 'Digit2') this.tools.equip('trap');
+      if (k === 'KeyF') this.tools.use();
     });
 
     window.addEventListener('resize', this.onResize);
+    this.step('Preparing the world', 0.97);
+    if (!new URLSearchParams(location.search).has('nowarm')) this.warmUp();
     this.step('Ready', 1);
     removeBootScreen();
     bloxity.loadingEnd();
@@ -153,22 +174,23 @@ export class Game {
     renderer.setAnimationLoop(this.frame);
   }
 
-  // a click that did not drag the camera swings the hammer
+  // a click that did not drag the camera
   onPress = (e) => { this.pressAt = { x: e.clientX, y: e.clientY }; };
   onClick = (e) => {
     if (e.button !== 0 || !this.pressAt) return;
     if (Math.hypot(e.clientX - this.pressAt.x, e.clientY - this.pressAt.y) >= 6) return;
     if (this.hunt?.click(e)) return;
+    if (this.tools?.tool && !this.boardAt(e)) { this.tools.use(); return; } // a bat swing or a trap
     const board = this.boardAt(e);
     if (board) {
       const { kind, pen } = board.userData.upgrade;
       if (pen !== this.hunt?.penIndex) this.hunt?.toast('That is not your base! Upgrade the boards in your own base.', '#ffd23a');
       else if (this.boardHit?.object.userData.isButton) this.upgradeNow(kind, pen); // the green button buys it
       else this.openUpgrade(board);
-    } else this.swing();
+    }
   };
 
-  // The upgrade board (Upgrade Pen / Upgrade Dumbbell) under the pointer, if any.
+  // The upgrade board (Upgrade Frame) under the pointer, if any.
   boardAt(e) {
     const signs = this.world?.pens?.signs;
     if (!signs) return null;
@@ -193,9 +215,8 @@ export class Game {
   };
 
   // Levels and prices: each level costs more than the last.
-  // The frame goes up to level 6 (each level 2 steps higher and 2 more pets); the dumbbell's levels
-  // are the Shop's (DUMBBELLS), so both places sell the same upgrade.
-  levels = { pen: {}, dumbbell: {} };
+  // The frame goes up to level 6 (each level 2 steps higher and 2 more pets).
+  levels = { pen: {} };
   upgradeInfo(kind, pen) {
     const h = this.hunt;
     if (kind === 'pen') {
@@ -208,13 +229,17 @@ export class Game {
         cost: FRAME_PRICES[level] || 0,
       };
     }
-    const lv = h ? h.dumbbell : 0, next = DUMBBELLS[lv + 1];
-    return {
-      kind, pen, level: lv + 1, max: !next, maxLevel: DUMBBELLS.length,
-      title: 'Upgrade Dumbbell',
-      perk: next ? `${next.name} Dumbbell: +${DUMBBELLS[lv].perRep} → +${next.perRep} Strength per lift` : 'Your dumbbell is fully upgraded!',
-      cost: next ? next.price : 0,
-    };
+    if (kind === 'mill') {
+      const level = h?.millLevel || 1;
+      const max = level >= MILL_MAX;
+      return {
+        kind, pen, level, max, maxLevel: MILL_MAX,
+        title: 'Upgrade Treadmill',
+        perk: max ? 'Your treadmill is fully upgraded!' : `⚡ +${formatMoney(MILL_RATE[level]).slice(1)} → +${formatMoney(MILL_RATE[level + 1]).slice(1)} a second, bigger, with new colours and more lamps`,
+        cost: MILL_PRICES[level] || 0,
+      };
+    }
+    return null;
   }
 
   // The two leaderboards in the Starting Place: the server's top 10 and your place on each (every
@@ -242,7 +267,7 @@ export class Game {
     if (!h || !this.world) return;
     for (const b of this.world.pens.signs) {
       const { kind, pen } = b.userData.upgrade;
-      const title = kind === 'pen' ? 'Upgrade Frame' : 'Upgrade Dumbbell';
+      const title = kind === 'mill' ? 'Upgrade Treadmill' : 'Upgrade Frame';
       if (pen !== h.penIndex) { b.userData.setText(title, 'Empty plot'); b.userData.setButton?.('UPGRADE', ''); continue; }
       const u = this.upgradeInfo(kind, pen);
       // the level, where the next upgrade takes it, and what it costs
@@ -259,18 +284,22 @@ export class Game {
     const u = this.upgradeInfo(kind, pen);
     if (u.max) { h.toast('Already at max level!', '#ffd23a'); return false; }
     if (h.stats.cash < u.cost) { h.toast(`Not enough cash! You need ${formatMoney(u.cost)}.`, '#ff6a5a'); return false; }
-    if (kind === 'pen') {
+    {
       h.stats.cash -= u.cost;
-      this.levels.pen[pen] = u.level + 1;
-      h.applyLevels();
-      h.toast(`Frame Level ${u.level + 1}! It now holds ${h.capacity()} pets.`, '#8cff5a');
+      if (kind === 'mill') {
+        h.millLevel = u.level + 1;
+        h.applyLevels();
+        h.toast(`⚡ Treadmill Level ${u.level + 1}! +${formatMoney(MILL_RATE[u.level + 1]).slice(1)} ⚡ a second!`, '#8cff5a');
+      } else {
+        this.levels.pen[pen] = u.level + 1;
+        h.applyLevels();
+        h.toast(`Frame Level ${u.level + 1}! It now holds ${h.capacity()} pets.`, '#8cff5a');
+      }
       sound.coins(10);
       // pop the player up onto the new floor if they were standing in the frame
       const p = this.player.body.pos;
       if (h.inMyPen(p.x, p.z, 2)) p.y = Math.max(p.y, h.penHeight());
       h.poof?.(this.world.pens.pens[pen].penSign.position, 1.4);
-    } else {
-      h.buy('dumbbell');
     }
     this.ui.set({ stats: { ...h.stats } });
     h.syncShop();
@@ -295,23 +324,38 @@ export class Game {
     this.ui.set({ upgrade: null });
   }
 
-  swing() {
-    if (this.hunt) this.hunt.swing();
-    else this.player?.swing();
-  }
-
   takePet() { this.hunt?.take(); }
   shop(action, ...args) { this.hunt?.[action]?.(...args); }
   placePet(uid) { this.hunt?.placeFromBag(uid); }
+  equipTool(kind) { this.tools?.equip(kind); }
+  useTool() { this.tools?.use(); }
 
   setSlowMode(on) {
     if (this.player) this.player.slow = on;
     this.ui.set({ slowMode: on });
   }
 
-  toggleAutoSwing() {
-    this.autoSwing = !this.autoSwing;
-    this.ui.set({ autoSwing: this.autoSwing });
+  // Get every part of the world ready on the graphics card now, under the loading screen. The far
+  // stages are hidden until you come near them; without this, each one is prepared the first time it
+  // shows, and running fast down the track (several coming into view a second) froze the game for a
+  // moment each time. So: show everything for a moment, compile its shaders for the screen, draw it
+  // once off-screen (uploading its shapes and pictures), then hide what was hidden again.
+  warmUp() {
+    const r = this.renderer, hidden = [], culled = [];
+    this.scene.traverse((o) => {
+      if (!o.visible) { hidden.push(o); o.visible = true; }
+      if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.frustumCulled) { culled.push(o); o.frustumCulled = false; }
+    });
+    const rt = new THREE.WebGLRenderTarget(4, 4);
+    try {
+      r.compile(this.scene, this.camera);
+      r.setRenderTarget(rt);
+      r.render(this.scene, this.camera);
+    } catch (e) { console.warn('warm-up failed', e); }
+    r.setRenderTarget(null);
+    rt.dispose();
+    for (const o of hidden) o.visible = false;
+    for (const o of culled) o.frustumCulled = true;
   }
 
   onResize = () => {
@@ -321,7 +365,15 @@ export class Game {
     this.camera.updateProjectionMatrix();
   };
 
+  // one frame; a mistake in it is reported but never stops the game (the animation loop only asks for
+  // the next frame after this one returns, so an error thrown here used to freeze everything)
   frame = () => {
+    try { this.frameBody(); } catch (e) {
+      if ((this.frameErrors = (this.frameErrors || 0) + 1) <= 5) console.error('frame error', e);
+    }
+  };
+
+  frameBody() {
     const raw = this.clock.getDelta();
     const dt = Math.min(0.05, raw);
     this.quality.update(raw);
@@ -354,14 +406,22 @@ export class Game {
     }
     this.world.update(dt, this.time, this.player.root.position);
     this.hunt.update(dt, this.time);
+    this.tools.update(dt);
     this.net?.update(dt);
     this.sky.update(dt, this.camera.position);
-
-    if (this.autoSwing) {
-      this.autoT = (this.autoT || 0) - dt;
-      // it only swings with an egg in reach: once the egg breaks it waits until you walk up to another
-      if (this.autoT <= 0 && this.hunt?.eggInReach()) { this.autoT = this.hunt.passes.swing ? 0.275 : 0.55; this.swing(); }
+    const dn = this.dayNight.update(dt);
+    // the sun is setting: a warning half a minute before; the last seconds of the day everyone stands
+    // still, and when night falls whoever is out on the track goes back to the Starting Place
+    if (!dn.night && dn.left <= 30 && dn.left > 25 && !this.sunsetWarned) {
+      this.sunsetWarned = true;
+      this.hunt?.toast('🌇 The sun is setting! At nightfall everyone goes back to the Starting Place.', '#ffb86a');
     }
+    if (dn.night) this.sunsetWarned = false;
+    if (dn.freeze) this.player.frozenT = Math.max(this.player.frozenT || 0, 0.15);
+    if (dn.night && !this.wasNight && dn.into < 3) this.hunt?.nightfall();
+    this.wasNight = dn.night;
+    const dnKey = `${dn.night}|${Math.ceil(dn.left)}`;
+    if (dnKey !== this.dnKey) { this.dnKey = dnKey; this.ui.set({ dayNight: { night: dn.night, left: Math.ceil(dn.left) } }); }
 
     // the sun's shadow box follows the player
     const p = this.player.root.position;

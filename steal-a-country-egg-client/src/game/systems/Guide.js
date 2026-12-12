@@ -2,13 +2,16 @@
 // message at the bottom of the screen, then keeps guiding them by their Strength.
 //
 // The tutorial (saved, so it only runs once):
-//   0  go to a Stage 1 egg and hit it              4  click inside the frame to place it
-//   1  hold E to climb onto the pet                5  visit the Hammer Shop
-//   2  ride it back to the Starting Place          6  visit the Aura Shop
-//   3  take it to your frame                       7  lift the dumbbell for 20 seconds
-// After that (step 8) it tracks the player's Strength: it points at the eggs of the furthest stage
-// whose pets they are strong enough to carry (a pet's weight decides the Strength it needs), tells
-// them what the next stage needs, and sends them to the dumbbell when nothing is in reach.
+//   0  go to an egg on the furthest stage the player is strong enough for, and hold E to steal it
+//      (it goes up on their head, and its protector wakes up behind them)
+//   1  run home with it (past the Safe Zone) into the frame, to the glowing spot, and hold E to put it
+//      down there: it hatches HATCH_SECS (30 s) later
+//   2  while it hatches: visit the shops (their popups open as you walk up)
+//   3  run on the treadmill for MILL_SECS
+//   4  back to the egg: hold E, and a country ball pops out
+// After that it tracks the player's Strength: it points at the eggs of the furthest stage whose pets
+// they are strong enough to carry (a pet's weight decides the Strength it needs), tells them what the
+// next stage needs, and sends them to the Shop for Strength when nothing is in reach.
 
 import { GuideArrows } from '../entities/GuideArrows.js';
 import { EGG_HEIGHT } from '../entities/EggSpawner.js';
@@ -16,25 +19,26 @@ import { PLAZA, PLOT, WORLD, ZONES, plotToWorld, formatMoney } from '../../share
 import { isTouch } from '../../ui/responsive.js';
 import { sound } from './Sound.js';
 
-export const TUTORIAL_DONE = 8;
-const LIFT_FOR = 20;
+export const TUTORIAL_DONE = 5;
 const short = (n) => formatMoney(n).slice(1);
+const MILL_SECS = 20;
+const SHOPS = [['xmas', 'Christmas Shop', '🎄'], ['aura', 'Trails Shop', '✨']];
 
 export class Guide {
   constructor(hunt) {
     this.hunt = hunt;
     this.game = hunt.game;
     this.arrows = new GuideArrows(hunt.scene);
-    this.lifted = 0;
     this.placedAt = 0;
     this.egg = null;
     this.msgT = 0;
+    this.shopsSeen = new Set();
+    this.millT = 0;
   }
 
   get step() { return this.hunt.tutorial; }
   set step(v) {
     this.hunt.tutorial = v;
-    this.lifted = 0;
     if (v === TUTORIAL_DONE) {
       this.hunt.toast('Tutorial complete! Now get stronger and steal heavier pets! 💪', '#ffd23a');
       sound.coins(12);
@@ -69,6 +73,19 @@ export class Guide {
     return out;
   }
 
+  // an egg on the furthest stage whose eggs the player is strong enough to carry (Stage 1 if none)
+  pickEgg(str) {
+    const all = this.eggs();
+    const ok = all.filter((o) => o.e.power <= str + 15);
+    const top = ok.length ? Math.max(...ok.map((o) => o.zone.id)) : 1;
+    return (this.nearest(ok.filter((o) => o.zone.id === top), (o) => o.e) || this.nearest(all.filter((o) => o.zone.id === 1), (o) => o.e))?.e || null;
+  }
+
+  zoneName(e) {
+    const z = this.eggs().find((o) => o.e === e)?.zone;
+    return z ? z.name.replace(' Zone', '') : 'Stage 1';
+  }
+
   nearest(list, f = (x) => x) {
     const p = this.hunt.pos;
     let best = null, bd = Infinity;
@@ -83,70 +100,60 @@ export class Guide {
     const wild = this.nearest(h.wild, (w) => w.mesh.position);
 
     switch (this.step) {
-      case 0: { // go to an egg and hit it
-        if (h.wild.length) { this.step = 1; break; }
-        if (!this.egg || this.egg.broken || this.egg.vis < 0.9) {
-          // a Stage 1 egg the player will be strong enough to carry off
-          const ok = this.eggs().filter(({ e, zone }) => zone.id === 1 && e.power <= str + 15);
-          this.egg = (this.nearest(ok, (o) => o.e) || this.nearest(this.eggs().filter((o) => o.zone.id === 1), (o) => o.e))?.e || null;
-        }
+      case 0: { // go to an egg and steal it
+        if (h.carry) { this.step = 1; break; }
+        if (h.incubating.length) { this.step = 2; break; }
+        if (!this.egg || this.egg.broken || this.egg.vis < 0.9 || this.egg.power > str + 15) this.egg = this.pickEgg(str);
         if (this.egg) target = this.eggTarget(this.egg);
         const close = this.egg && Math.hypot(this.egg.x - p.x, this.egg.z - p.z) < 14 * (this.egg.size || 1);
         msg = close
-          ? { text: touch ? 'Tap to hit the egg! 🔨' : 'Click to hit the egg! 🔨', sub: 'Or turn on Auto Swing', cursor: touch ? 'tap' : 'click' }
-          : { text: 'Follow the arrows to an egg! 🥚' };
+          ? { text: 'Hold E to steal the egg! 🥚', key: 'E' }
+          : { text: 'Follow the arrows to an egg! 🥚', sub: this.egg ? `${this.zoneName(this.egg)} · matches your 💪 ${short(str)}` : undefined };
         break;
       }
-      case 1: { // hold E to climb onto the pet
-        if (h.riding) { this.step = 2; break; }
-        if (!wild) { this.step = 0; break; }
-        target = this.petTarget(wild);
-        const heavy = wild.power > str;
-        msg = heavy
-          ? { text: `Too heavy! Needs 💪 ${short(wild.power)}`, sub: 'Lift the dumbbell to get stronger' }
-          : { text: `Hold E to ${wild.remote ? 'steal' : 'climb on'}!`, sub: `${wild.weight.toFixed(1)} KG · 💪 ${short(wild.power)}`, key: 'E' };
-        break;
-      }
-      case 2: { // ride it home
-        if (h.bag.length) { this.step = 3; break; }
-        if (!h.riding) { this.step = h.wild.length ? 1 : 0; break; }
-        target = this.safeZone();
-        msg = { text: 'Ride back to the Safe Zone! 🏃', sub: 'Cross the red line' };
-        break;
-      }
-      case 3: { // to your frame
-        if (h.held) { this.step = 4; this.placedAt = h.placed.length; break; }
-        if (!h.bag.length) { this.step = h.placed.length ? 5 : 0; break; }
+      case 1: { // home with it, into the frame, and down on the glowing spot
+        if (h.incubating.length && !h.carry) { this.step = 2; break; }
+        if (!h.carry) { this.step = 0; break; }
+        if (!h.carry.safe) {
+          target = this.safeZone();
+          msg = { text: 'RUN home to your frame! 🏃', sub: 'The protector is right behind you!' };
+          break;
+        }
         target = this.frameSpot();
-        msg = { text: 'Take your pet to your frame! 🏡' };
+        const there = Math.hypot(target.x - p.x, target.z - p.z) < 10;
+        msg = there ? { text: 'Hold E to place your egg here! 🥚', key: 'E' }
+          : h.inMyPen(p.x, p.z, 2) ? { text: 'Put it down on the glowing spot! ✨' } : { text: 'Take the egg into your frame! 🏡' };
         break;
       }
-      case 4: { // place it
-        if (h.placed.length > this.placedAt) { this.step = 5; break; }
-        if (!h.held) { this.step = h.bag.length ? 3 : 5; break; }
-        target = this.frameSpot();
-        msg = { text: touch ? 'Tap inside your frame to place it!' : 'Click inside your frame to place it!', cursor: touch ? 'tap' : 'click' };
+      case 2: { // the shops while it hatches
+        for (const [k] of SHOPS) if (h.atShop[k]) this.shopsSeen.add(k);
+        const next = SHOPS.find(([k]) => !this.shopsSeen.has(k));
+        if (!next) { this.step = 3; this.millT = 0; break; }
+        const at = next[0] === 'aura' ? PLAZA.auraShop : PLAZA.christmasShop;
+        target = this.at(at.x, at.z + 20, 14, 2.2);
+        msg = { text: `Visit the ${next[1]}! ${next[2]}`, sub: `Shop ${this.shopsSeen.size + 1} of ${SHOPS.length} · your egg is hatching` };
         break;
       }
-      case 5: case 6: { // the two shops
-        const kind = this.step === 5 ? 'hammer' : 'aura';
-        if (h.atShop[kind]) { this.step += 1; break; }
-        const at = kind === 'hammer' ? PLAZA.hammerShop : PLAZA.auraShop;
-        target = this.at(at.x, at.z + 13, 14, 2.2);
-        msg = kind === 'hammer'
-          ? { text: 'Visit the Hammer Shop! 🔨' }
-          : { text: 'Visit the Aura Shop! ✨' };
+      case 3: { // the treadmill
+        const mill = h.pen?.mill;
+        if (!mill) { this.step = 4; break; }
+        const on = !!h.player.treadmill;
+        if (on) this.millT += dt;
+        if (this.millT >= MILL_SECS) { this.step = 4; break; }
+        target = on ? null : this.at(mill.center.x, mill.center.z, 12, 2.2);
+        const left = Math.ceil(MILL_SECS - this.millT);
+        msg = on ? { text: `Keep running! ${left}s ⚡`, sub: 'The treadmill makes you faster', progress: +(this.millT / MILL_SECS).toFixed(2) }
+          : { text: 'Run on your treadmill! ⚡', sub: `Stay on it for ${MILL_SECS} seconds`, progress: this.millT > 0 ? +(this.millT / MILL_SECS).toFixed(2) : undefined };
         break;
       }
-      case 7: { // lift the dumbbell for 20 seconds
-        if (h.lifting) this.lifted += dt;
-        const left = Math.max(0, Math.ceil(LIFT_FOR - this.lifted));
-        if (left <= 0) { this.step = TUTORIAL_DONE; break; }
-        const spot = h.pen.spot;
-        target = this.at(spot.x, spot.z, 11, 1.8);
-        msg = h.lifting
-          ? { text: `Keep lifting! 💪 ${left}s`, progress: this.lifted / LIFT_FOR }
-          : { text: 'Lift the dumbbell for 20s! 🏋️', sub: 'Stand in the shining ring' };
+      case 4: { // back to the egg: hatch it
+        if (!h.incubating.length) { this.step = h.placed.length ? TUTORIAL_DONE : h.carry ? 1 : 0; break; }
+        const inc = h.incubating[0];
+        target = this.at(inc.x, inc.z, 12, 1.8);
+        const left = Math.ceil((inc.readyAt - Date.now()) / 1000);
+        const close = Math.hypot(inc.x - p.x, inc.z - p.z) < 11;
+        msg = left > 0 ? { text: `Back to your egg! It hatches in ${left}s 🥚` }
+          : close ? { text: 'Hold E to hatch your egg! ✨', key: 'E' } : { text: 'Your egg is ready! Go hatch it 🥚' };
         break;
       }
       default: ({ target, msg } = this.free(str, wild, touch));
@@ -164,17 +171,22 @@ export class Guide {
   // After the tutorial: lead by Strength.
   free(str, wild, touch) {
     const h = this.hunt;
+    if (h.carry) return h.carry.safe
+      ? { target: this.frameSpot(), msg: h.inMyPen(h.pos.x, h.pos.z, 2) ? { text: 'Hold E to place your egg! 🥚', key: 'E' } : { text: 'Take the egg to your frame! 🏡' } }
+      : { target: this.safeZone(), msg: { text: 'RUN to the Safe Zone! 🏃', sub: 'The protector is awake!' } };
+    const ready = h.incubating.find((i) => Date.now() >= i.readyAt);
+    if (ready) return { target: this.at(ready.x, ready.z, 12, 1.8), msg: { text: 'An egg is ready! Hold E to hatch it ✨', key: 'E' } };
     if (h.riding) return { target: this.safeZone(), msg: { text: 'Ride back to the Safe Zone! 🏃' } };
     if (h.held) return { target: this.frameSpot(), msg: { text: touch ? 'Tap inside your frame to place it!' : 'Click inside your frame to place it!', cursor: touch ? 'tap' : 'click' } };
     if (h.bag.length) return { target: this.frameSpot(), msg: { text: 'Take your pets to your frame! 🏡' } };
     if (wild && Math.hypot(wild.mesh.position.x - h.pos.x, wild.mesh.position.z - h.pos.z) < 60) {
       return wild.power <= str
         ? { target: this.petTarget(wild), msg: { text: `Hold E to ${wild.remote ? 'steal' : 'climb on'}!`, sub: `${wild.weight.toFixed(1)} KG · 💪 ${short(wild.power)}`, key: 'E' } }
-        : { target: this.dumbbell(), msg: { text: `Too heavy! Needs 💪 ${short(wild.power)}`, sub: 'Lift the dumbbell' } };
+        : { target: null, msg: { text: `Too heavy! Needs 💪 ${short(wild.power)}`, sub: 'Get Strength in the Shop' } };
     }
     // the furthest stage with eggs whose pets the player can carry
     const ok = this.eggs().filter(({ e }) => e.power <= str);
-    if (!ok.length) return { target: this.dumbbell(), msg: { text: 'Lift the dumbbell to get stronger! 💪' } };
+    if (!ok.length) return { target: null, msg: { text: 'Get stronger in the Shop! 💪' } };
     const top = Math.max(...ok.map((o) => o.zone.id));
     const best = this.nearest(ok.filter((o) => o.zone.id === top), (o) => o.e);
     const zone = ZONES[top - 1];
@@ -183,11 +195,10 @@ export class Guide {
     return {
       target: this.eggTarget(best.e),
       msg: {
-        text: `Smash eggs in the ${zone.name}! 🥚`,
+        text: `Steal eggs in the ${zone.name}! 🥚`,
         sub: `Up to ${maxKg.toFixed(0)} KG` + (next ? ` · ${next.name.replace(' Zone', '')}: 💪 ${short(next.strength)}` : ''),
       },
     };
   }
 
-  dumbbell() { const s = this.hunt.pen.spot; return this.at(s.x, s.z, 11, 1.8); }
 }

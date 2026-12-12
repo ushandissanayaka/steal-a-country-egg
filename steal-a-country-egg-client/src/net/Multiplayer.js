@@ -11,9 +11,11 @@ import { BloxityAvatar } from '../game/entities/BloxityAvatar.js';
 import { createNameTag } from '../game/entities/NameTag.js';
 import { buildPet, animatePet, PET_BY_NAME } from '../game/entities/Pets.js';
 import { makeTextPlane } from '../game/util/canvasText.js';
-import { createHammerMesh } from '../game/entities/Hammer.js';
-import { AuraFx } from '../game/entities/Aura.js';
-import { HAMMER_BY_ID, AURA_BY_ID } from '../game/systems/shopData.js';
+import { TrailFx as AuraFx } from '../game/entities/Trail.js';
+import { AURA_BY_ID } from '../game/systems/shopData.js';
+import { makeEggMesh } from '../game/entities/EggSpawner.js';
+import { ZONE_EGGS } from '../shared/gameData.js';
+import { buildBat, buildTrap } from '../game/entities/Weapons.js';
 
 const LOCAL_SAVE = 'sase_save_v1';
 const SEND_EVERY = 0.1, SAVE_EVERY = 10;
@@ -57,16 +59,25 @@ export class Multiplayer {
     room.onMessage('claimed', ({ id, by } = {}) => { if (id) this.game.hunt?.onClaimed(id, by === room.sessionId); });
     // the leaderboards: the top 10 of each board and your place, every minute
     room.onMessage('leaders', (m) => { if (m) { this.game.leaders = m; this.game.leadersAt = performance.now(); this.game.refreshLeaderboards(true); } });
+    // the bat and the traps (see Tools.js)
+    room.onMessage('swing', (m) => { if (m) this.game.tools?.onSwing(m); });
+    room.onMessage('trap', (m) => { if (m) this.game.tools?.onTrap(m); });
+    room.onMessage('trapGone', (m) => { if (m) this.game.tools?.onTrapGone(m); });
+    room.onMessage('sprung', (m) => { if (m) this.game.tools?.onSprung(m); });
+    room.onMessage('clock', (ms) => { if (typeof ms === 'number') this.game.dayNight?.setServerNow(ms + (this.game.quality?.ping || 0) / 2); }); // the server's time: day and night match for everyone
     room.onMessage('pong', (t) => { if (typeof t === 'number') this.game.quality?.setPing(performance.now() - t); });
     room.onMessage('welcome', ({ plot, profile }) => {
       const hunt = this.game.hunt;
       hunt.setPen(plot);
+      this.lastShow = {};
+      this.game.tools?.refreshHand(); // others see what is in your hand
       if (profile) hunt.loadProfile(profile);
       else this.offline(); // a new player here: anything saved in this browser before comes along
     });
     room.onLeave((code) => {
       this.room = null;
       for (const id of [...this.others.keys()]) this.remove(id);
+      for (const id of [...(this.game.tools?.traps.keys() || [])]) this.game.tools.onTrapGone({ id });
       if (code > 1000) setTimeout(() => this.start(), 1500); // unexpected: find a server again
     });
   }
@@ -108,8 +119,9 @@ export class Multiplayer {
         pets: JSON.stringify(hunt.placed.map((q) => ({ name: q.pet.name, scale: +q.mesh.scale.x.toFixed(2), x: Math.round(q.mesh.position.x), z: Math.round(q.mesh.position.z) }))),
         look: JSON.stringify(bloxity.equipped || {}),
         name: bloxity.displayName(), pfp: bloxity.pfp(),
-        penLevel: this.game.levels.pen[hunt.penIndex] || 1, bell: hunt.dumbbell,
-        gear: `${hunt.hammer}|${hunt.aura}`, // the hammer in your hand and the aura you wear
+        penLevel: this.game.levels.pen[hunt.penIndex] || 1,
+        gear: hunt.aura || '', // the aura you wear
+        carry: hunt.carry ? `${hunt.carry.zone.id}:${hunt.carry.kind.id}` : '', // the egg on your head
       });
     }
     // everyone else
@@ -152,6 +164,15 @@ export class Multiplayer {
     d = Math.atan2(Math.sin(d), Math.cos(d));
     o.root.rotation.y += d * k;
     const speed = prev.distanceTo(o.root.position) / Math.max(dt, 1e-3);
+    // far players: out in the fog they are not drawn; past animNear they animate every third frame
+    const q = this.game.quality?.settings, me = this.game.player?.root.position;
+    const dist = me ? Math.hypot(o.root.position.x - me.x, o.root.position.z - me.z) : 0;
+    o.root.visible = dist < (q?.far ?? 3000) * 0.85;
+    o.animDt = (o.animDt || 0) + dt;
+    o.skip = ((o.skip || 0) + 1) % 3;
+    const animNow = o.root.visible && (dist < (q?.animNear ?? 400) || o.skip === 0);
+    const adt = Math.min(o.animDt, 0.25);
+    if (animNow) o.animDt = 0;
     // riding the pet they stole
     if (st.ride !== o.ride) {
       o.ride = st.ride;
@@ -171,18 +192,35 @@ export class Multiplayer {
     }
     o.avatar.anim = o.rideMesh ? 'ride' : st.anim || 'idle';
     o.avatar.speed = speed;
-    o.avatar.toolOut = true;
-    o.avatar.update(dt);
+    if (animNow) o.avatar.update(adt);
     if (st.pfp !== o.pfp) { o.pfp = st.pfp; this.pinFor(o); }
-    // their hammer and aura
+    // their aura (older clients send "tool|aura")
     if (st.gear !== o.gear) {
       o.gear = st.gear;
-      const [hid = 'starter', aid = ''] = String(st.gear || '').split('|');
-      o.avatar.setTool(createHammerMesh(HAMMER_BY_ID[hid] ? hid : 'starter'));
+      const aid = String(st.gear || '').split('|').pop();
       if (o.aura) { o.aura.dispose(); o.aura = null; }
       if (AURA_BY_ID[aid]) { o.aura = new AuraFx(AURA_BY_ID[aid].colors); o.root.add(o.aura.root); }
     }
-    o.aura?.update(dt);
+    if (animNow) o.aura?.update(adt);
+    // what is in their hand: their bat or a trap
+    if (st.tool !== o.tool) {
+      o.tool = st.tool;
+      const [kind, skin] = String(st.tool || '').split(':');
+      if (kind === 'bat') o.avatar.setTool(buildBat(skin));
+      else if (kind === 'trap') { const t = buildTrap(); t.scale.setScalar(0.45); t.rotation.x = -Math.PI / 2; t.position.z = 1.2; o.avatar.setTool(t); }
+      else o.avatar.setTool(null);
+    }
+    o.avatar.toolOut = true;
+    // an egg held up over their head
+    if ((st.carry || '') !== (o.carry || '')) {
+      o.carry = st.carry || '';
+      if (o.carryMesh) { o.root.remove(o.carryMesh); o.carryMesh = null; }
+      const [zid, kid] = o.carry.split(':');
+      const kind = (ZONE_EGGS[zid] || []).find((k) => k.id === kid);
+      if (kind) { o.carryMesh = makeEggMesh(kind); o.carryMesh.scale.setScalar(0.36); o.carryMesh.position.y = 5.7; o.root.add(o.carryMesh); }
+      o.avatar.holding = !!kind;
+      o.avatar.holdAngle = kind ? -3.05 : undefined;
+    }
     if (st.name !== o.name) {
       o.name = st.name;
       this.pinFor(o);
@@ -196,9 +234,9 @@ export class Multiplayer {
       this.resetPen(o);
       o.plot = st.plot;
       this.penName(o);
-      o.penLevel = o.bell = -1;
+      o.penLevel = -1;
     }
-    // their frame's level (how high it stands) and their dumbbell
+    // their frame's level (how high it stands)
     const pens = this.game.world.pens;
     const theirs = o.plot >= 0 && o.plot !== this.game.hunt.penIndex;
     if (theirs && st.penLevel !== o.penLevel) {
@@ -206,7 +244,6 @@ export class Multiplayer {
       pens.setLevel(o.plot, st.penLevel || 1);
       o.pets = null; // stand their pets on the new floor
     }
-    if (theirs && st.bell !== o.bell) { o.bell = st.bell; pens.setDumbbell(o.plot, st.bell || 0); }
     if (st.pets !== o.pets) {
       o.pets = st.pets;
       o.petMeshes.forEach((m) => scene.remove(m));
@@ -249,7 +286,6 @@ export class Multiplayer {
     if (o.plot < 0 || o.plot === this.game.hunt.penIndex) return;
     this.game.world.pens.setOwner(o.plot, null);
     this.game.world.pens.setLevel(o.plot, 1);
-    this.game.world.pens.setDumbbell(o.plot, 0);
   }
 
   remove(id) {

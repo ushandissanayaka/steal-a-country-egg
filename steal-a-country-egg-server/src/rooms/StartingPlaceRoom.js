@@ -5,13 +5,15 @@
 import colyseus from 'colyseus';
 
 const { Room } = colyseus;
-import { MAX_CLIENTS } from '../shared/gameData.js';
+import { MAX_CLIENTS, WORLD, ZONES } from '../shared/gameData.js';
 import { RoomState, PlayerState } from './schema.js';
 import { verifyPlayer } from '../auth/legionAuth.js';
 import { loadForPlayer, saveProfile, cleanSave } from '../game/profiles.js';
 import { reportScores } from '../game/leaderboardReporter.js';
 import { recordScore, boards } from '../game/leaderboard.js';
 
+const SAFE_Z = WORLD.lineZ;   // north of this line is the track; the Starting Place is safe
+const TRAP_LIFE = 90_000;      // a trap stays set this long
 const BOARD_EVERY = 60; // seconds between leaderboard updates (the boards count down to it)
 
 const short = (v, n) => String(v ?? '').slice(0, n);
@@ -29,7 +31,45 @@ export class StartingPlaceRoom extends Room {
       const p = this.state.players.get(client.sessionId);
       if (!p || !m) return;
       p.x = fin(m.x); p.y = fin(m.y); p.z = fin(m.z); p.ry = fin(m.ry); p.anim = short(m.anim, 12);
+      this.checkTraps(client.sessionId, p);
     });
+
+    // ---- the bat and the traps
+    // A bat swing: everyone sees it; a player in reach of the swing is hit (knocked down, and drops
+    // the pet they are riding, for anyone to steal). The server checks the reach and the cool-down.
+    this.swungAt = new Map();
+    this.onMessage('swing', (client, m) => {
+      const me = this.state.players.get(client.sessionId);
+      if (!me) return;
+      const now = Date.now();
+      if (now - (this.swungAt.get(client.sessionId) || 0) < 450) return;
+      this.swungAt.set(client.sessionId, now);
+      const reach = Math.min(14, Math.max(6, fin(m?.reach) || 8));
+      const target = m && typeof m.target === 'string' ? this.state.players.get(m.target) : null;
+      let hit = '';
+      if (target && m.target !== client.sessionId && target.z < SAFE_Z && Math.hypot(target.x - me.x, target.z - me.z) <= reach + 2) hit = m.target;
+      this.broadcast('swing', { by: client.sessionId, target: hit, x: me.x, z: me.z, power: Math.min(3, Math.max(1, fin(m?.power) || 1)) });
+    });
+    // Traps: set on the ground out on the track (never in the Starting Place); up to MAX_TRAPS each,
+    // gone after TRAP_LIFE. The first other player to step on one is caught by the leg.
+    this.traps = new Map(); // id -> { id, by, x, z, at, hold }
+    this.trapSeq = 0;
+    this.onMessage('trap', (client, m) => {
+      const me = this.state.players.get(client.sessionId);
+      if (!me || !m) return;
+      const x = fin(m.x), z = fin(m.z);
+      if (z > SAFE_Z || Math.hypot(x - me.x, z - me.z) > 12) return;
+      const mine = [...this.traps.values()].filter((t) => t.by === client.sessionId).sort((a, b) => a.at - b.at);
+      const max = Math.min(6, Math.max(1, Math.floor(fin(m.max)) || 3));
+      while (mine.length >= max) { const old = mine.shift(); this.traps.delete(old.id); this.broadcast('trapGone', { id: old.id }); }
+      const t = { id: `t${++this.trapSeq}`, by: client.sessionId, x, z, at: Date.now(), hold: Math.min(8, Math.max(2, fin(m.hold) || 4)) };
+      this.traps.set(t.id, t);
+      this.broadcast('trap', t);
+    });
+    this.clock.setInterval(() => {
+      const now = Date.now();
+      for (const [id, t] of this.traps) if (now - t.at > TRAP_LIFE) { this.traps.delete(id); this.broadcast('trapGone', { id }); }
+    }, 3000);
     this.onMessage('show', (client, m) => {
       const p = this.state.players.get(client.sessionId);
       if (!p || !m) return;
@@ -40,6 +80,8 @@ export class StartingPlaceRoom extends Room {
       if ('pfp' in m) p.pfp = short(m.pfp, 400);
       if ('penLevel' in m) p.penLevel = Math.max(1, Math.min(6, Math.floor(Number(m.penLevel)) || 1));
       if ('gear' in m) p.gear = short(m.gear, 48);
+      if ('tool' in m) p.tool = short(m.tool, 32);
+      if ('carry' in m) p.carry = short(m.carry, 40);
       if ('bell' in m) p.bell = Math.max(0, Math.min(11, Math.floor(Number(m.bell)) || 0));
     });
     // Hatched pets are shared: when a player breaks an egg, everyone in the room sees its egg burst and
@@ -49,10 +91,12 @@ export class StartingPlaceRoom extends Room {
       if (!m || typeof m !== 'object') return;
       const id = `${client.sessionId}:${short(m.uid, 12)}`;
       const pet = {
-        id, by: client.sessionId, name: short(m.name, 40), zone: Math.max(1, Math.min(12, Math.floor(fin(m.zone)) || 1)),
+        id, by: client.sessionId, name: short(m.name, 40), zone: Math.max(1, Math.min(ZONES.length, Math.floor(fin(m.zone)) || 1)),
         egg: Math.max(0, Math.floor(fin(m.egg))), titan: !!m.titan, scale: Math.max(0.1, Math.min(200, fin(m.scale))),
-        money: Math.max(0, fin(m.money)), weight: Math.max(0, fin(m.weight)), power: Math.max(0, fin(m.power)), x: fin(m.x), z: fin(m.z),
+        drop: !!m.drop, money: Math.max(0, fin(m.money)), weight: Math.max(0, fin(m.weight)), power: Math.max(0, fin(m.power)), x: fin(m.x), z: fin(m.z),
       };
+      // an egg lifted out of its nest onto someone's head: everyone sees it leave, nobody can take it
+      if (m.lift) { this.broadcast('wild', { ...pet, lift: true }); return; }
       if (this.wild.size > 200) return;
       this.wild.set(id, { pet, at: Date.now() });
       this.broadcast('wild', pet);   // the hatcher learns its pet's room id too
@@ -76,7 +120,7 @@ export class StartingPlaceRoom extends Room {
     }, BOARD_EVERY * 1000);
 
     // ping: sent straight back, so the client can measure its round trip (its signal)
-    this.onMessage('ping', (client, t) => { if (typeof t === 'number') client.send('pong', t); });
+    this.onMessage('ping', (client, t) => { if (typeof t === 'number') { client.send('pong', t); client.send('clock', Date.now()); } }); // clock: everyone's day and night match
     this.onMessage('save', (client, data) => {
       try {
         const who = this.who.get(client.sessionId);
@@ -89,6 +133,16 @@ export class StartingPlaceRoom extends Room {
         console.warn('[room] bad save from', client.sessionId, err?.message || err); // one bad message never stops the server
       }
     });
+  }
+
+  // A player moved: the first trap of someone else's they step on snaps shut on their leg.
+  checkTraps(id, p) {
+    for (const [tid, t] of this.traps || []) {
+      if (t.by === id || Math.hypot(t.x - p.x, t.z - p.z) > 2.4) continue;
+      this.traps.delete(tid);
+      this.broadcast('sprung', { id: tid, victim: id, by: t.by, hold: t.hold, x: t.x, z: t.z });
+      return;
+    }
   }
 
   async onAuth(client, options) {
@@ -121,6 +175,8 @@ export class StartingPlaceRoom extends Room {
 
   onLeave(client) {
     this.state.players.delete(client.sessionId);
+    for (const [id, t] of this.traps) if (t.by === client.sessionId) { this.traps.delete(id); this.broadcast('trapGone', { id }); }
+    this.swungAt.delete(client.sessionId);
     this.who.delete(client.sessionId);
   }
 }

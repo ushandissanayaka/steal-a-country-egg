@@ -147,13 +147,14 @@ function auroraMaterial(colA, colB, opacity, phase) {
   });
 }
 
-export function shineRing(radius, outer, inner, { beam = true, beamHeight = radius * 1.6, beamOpacity = 1 } = {}) {
+export function shineRing(radius, outer, inner, { beam = true, beamHeight = radius * 1.6, beamOpacity = 1, disc: showDisc = true } = {}) {
   const group = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({ map: shineTexture(outer, inner), transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const disc = new THREE.Mesh(new THREE.CircleGeometry(radius, 48), mat);
   disc.rotation.x = -Math.PI / 2;
   disc.position.y = 0.07;
   disc.renderOrder = 2;
+  disc.visible = showDisc; // off when the piece has its own glow on the ground
   group.add(disc);
   const entry = { disc, beams: [], sparks: null, phase: shineRings.length * 0.9, radius, beamHeight };
   if (beam) {

@@ -11,8 +11,9 @@ export const GAME_NAME = 'Steal a Country Egg';
 export const GAME_ID = 'steal-a-country-egg';
 export const ROOM_NAME = 'starting_place';
 
-// 12 zones from Grass to Crystal, each longer than the last (world units along the track).
-export const ZONE_DEPTHS = [300, 360, 420, 500, 580, 680, 800, 860, 920, 1000, 1080, 1160];
+// 11 zones from Grass to the Arctic, each longer than the last (world units along the track).
+// Stage 11 (the Arctic) is the last stage: the track ends in a wall right after it
+export const ZONE_DEPTHS = [300, 360, 420, 500, 580, 680, 800, 860, 920, 1000, 1080];
 const LINE_Z = -20;
 
 export const WORLD = {
@@ -51,7 +52,7 @@ export const PLOTS = [
 ];
 export const MAX_CLIENTS = PLOTS.length;
 
-// In plot units: the fenced pen, its gate, the boards and the dumbbell's lifting spot.
+// In plot units: the fenced pen, its gate and its board.
 export const PLOT = {
   penMinX: -98,     // a long, wide frame
   penMaxX: -2,
@@ -59,8 +60,6 @@ export const PLOT = {
   cornerRadius: 18,               // the fence's rounded corners
   gateHalf: 8,                    // the opening in the pen's front fence
   penSign: { x: 7, z: 16 },       // "Upgrade Pen" board, beside the gate
-  dumbbell: { x: 20, z: -21 },    // the lifting spot (where Grow's treadmill stands)
-  bellSign: { x: 20, z: -36 },    // "Upgrade Dumbbell" board
   spawn: { x: 38, z: 0 },
 };
 
@@ -84,24 +83,32 @@ export function inPen(plot, x, z, margin = 0) {
   return l.x >= PLOT.penMinX - m && l.x <= PLOT.penMaxX + m && Math.abs(l.z) <= PLOT.penHalfZ + m;
 }
 
-// The Starting Place is Grow's layout drawn shallower and wider: the frames sit closer to the track (the track keeps its size).
-// The things in the Starting Place, either side of the track opening (like Grow's shops), leaving
-// the centre lane open from the spawn to the track, and a wide walkway (about 20) between them and the wall.
+// The things in the Starting Place, after the new reference video: one row along the north wall,
+// against the north wall, either side of the track opening (left to right looking north: the
+// '???' board, the Fuse Machine, the Sell stall, the FREE gift and the King Egg; then past the
+// opening the Limited country balls, the Christmas Shop, the Trails Shop and the leaderboards in the
+// corner). The centre lane stays open from the spawn to the track.
+// auraShop is where the Aura Shop popup opens (EggHunt.updateShops): the Trails Shop stands there.
 export const PLAZA = {
   spawn: { x: 0, z: 60 },
   // left of the opening (-x)
-  hammerShop: { x: -186, z: 12 },
-  friendNest: { x: -240, z: 10 },
-  merger: { x: -300, z: 20 },
+  kingEgg: { x: -176, z: -4 },
+  freeGift: { x: -208, z: -4 },
+  sellStall: { x: -250, z: -4 },
+  fuseMachine: { x: -310, z: -4 },
+  mysteryBoard: { x: -362, z: -4 },
   // right of the opening (+x)
-  auraShop: { x: 318, z: 12 },
-  freeReward: { x: 166, z: 14 },
-  // the two leaderboards stand side by side in front of the north wall (with a clear gap), right of the opening
-  leaderboards: [
-    { id: 'most_strength', title: 'MOST STRENGTH', x: 206, color: '#ffd21f' },
-    { id: 'most_money', title: 'MOST MONEY', x: 266, color: '#5ff04a' },
+  limitedEggs: [
+    { x: 174, z: -4, name: 'Greece', income: '$30M/s', flag: 'greece', price: '499', left: '883 / 1,000' },
+    { x: 206, z: -4, name: 'Portugal', income: '$500M/s', flag: 'portugal', price: '999', left: '435 / 500' },
   ],
-  inviteBoard: { x: -206 },       // on the north wall's face, left of the opening
+  christmasShop: { x: 256, z: -4 }, // the Christmas Shop stall
+  auraShop: { x: 310, z: -4 },      // the Trails Shop stall
+  // the two leaderboards side by side against the north wall, in the right-hand corner
+  leaderboards: [
+    { id: 'most_strength', title: 'Top Strength', x: 393, color: '#3a9aff' },
+    { id: 'most_money', title: 'Top Money/s', x: 357, color: '#5ae84a' },
+  ],
 };
 
 const zoneStart = (i) => WORLD.lineZ - ZONE_DEPTHS.slice(0, i).reduce((a, b) => a + b, 0);
@@ -110,88 +117,58 @@ const span = (i) => ({ maxZ: zoneStart(i), minZ: zoneStart(i + 1), depth: ZONE_D
 // ground: the checker's two colours; wall / grass: the walls' dirt and the grass on top
 export const ZONES = [
   {
-    id: 1, name: 'Grass Zone', strength: 0, ...span(0), ground: ['#c6f03e', '#44e02c'], wall: '#c8714d', grass: '#4fd23a', stone: '#c9d8e4',
+    id: 1, name: 'Europe', strength: 0, ...span(0), ground: ['#c6f03e', '#44e02c'], wall: '#c8714d', grass: '#4fd23a', stone: '#c9d8e4',
     // the canal that winds across the garden, and the arched bridge over it in the middle lane
     canal: { z: -215, width: 14, wave: 14, lilies: true },
     bridge: { x: 0, span: 32, width: 12, rise: 5 },
   },
   {
-    id: 2, name: 'Desert Zone', strength: 900, ...span(1), ground: ['#fbe9b8', '#f2d99a'], wall: '#e8843a', grass: '#fbe8bd', stone: '#f3e2c0',
-    // sandstone walls: orange and yellow blocks, a sandy top, a red band under it, no vines
-    tint: '#ffc84a', band: '#c8452a', desert: true, plain: true, nest: 'rock',
-    // like Stage 1: a canal across the start of the zone with a bridge over it in the middle lane
-    canal: { z: -385, width: 16, wave: 12 },
-    bridge: { x: 0, span: 36, width: 14, rise: 4 },
+    // Stage 2, North America: a farm on bright mint-green grass, the same dirt walls as Stage 1
+    id: 2, name: 'North America', strength: 900, ...span(1), ground: ['#3ae88a', '#26d878'], wall: '#c8714d', grass: '#4fd23a', stone: '#c9d8e4',
   },
   {
-    // ice walls with icicles under a thick snow top, snow underfoot, an icy canal with a wooden bridge
-    id: 3, name: 'Snow Zone', strength: 5_000, ...span(2), ground: ['#f6f9fd', '#e6eef8'], wall: '#5fb4ee', grass: '#ffffff', stone: '#d8f0ff',
-    tint: '#a8dcff', plain: true, icicles: true, nest: 'snow',
-    canal: { z: -745, width: 16, wave: 12, edge: '#9fd8f8', edgeStone: '#ffffff', water: '#2f8ee8', deep: '#1f6fd0' },
-    bridge: { x: 0, span: 36, width: 14, rise: 4 },
+    // Stage 3, South America: a jungle village round a stepped stone pyramid, the same dirt walls
+    id: 3, name: 'South America', strength: 10_000, ...span(2), ground: ['#2ee05a', '#22d050'], wall: '#c8714d', grass: '#4fd23a', stone: '#c9d8e4',
   },
   {
-    // blue walls hung with coral and seaweed, a sea-green floor like shallow water, a canal of deep blue
-    id: 4, name: 'Ocean Zone', strength: 25_000, ...span(3), ground: ['#7be8f6', '#5ed8ee'], wall: '#2f86e0', grass: '#ff7fc8', stone: '#fff0d8',
-    tint: '#4fb0ff', plain: true, coral: true, nest: 'sand',
-    canal: { z: -1165, width: 16, wave: 12, edge: '#f2dcae', edgeStone: '#ffffff', water: '#3a6ee8', deep: '#2a52c8' },
-    bridge: { x: 0, span: 36, width: 14, rise: 4 },
+    // Stage 4, East and Central Asia: a Japanese garden on pink sakura petals; the dirt walls topped pink
+    id: 4, name: 'East and Central Asia', strength: 40_000, ...span(3), ground: ['#f8b8dc', '#f2a8d2'], wall: '#c8714d', grass: '#ff9ad0', stone: '#c9d8e4',
   },
   {
-    // layered orange and yellow cliffs with leaves on top and fossils set in them, bright grass
-    id: 5, name: 'Dino Zone', strength: 120_000, ...span(4), ground: ['#c4ec46', '#98d83a'], wall: '#ec8a34', grass: '#3fbf3a', stone: '#f4ead2',
-    tint: '#ffd24a', band: '#c8452a', grassy: true, nest: 'fern',
-    canal: { z: -1665, width: 16, wave: 12, lilies: true },
-    bridge: { x: 0, span: 36, width: 14, rise: 4 },
+    // Stage 5, Southeast Asia: shallow turquoise water everywhere, a boardwalk, houses on stilts, a
+    // white and gold temple; peach walls topped turquoise
+    id: 5, name: 'Southeast Asia', strength: 170_000, ...span(4), ground: ['#3ee6ec', '#30dae4'], wall: '#e8a070', grass: '#3ee6ec', stone: '#f4ead2',
   },
   {
-    // purple crystal walls with lava pouring over their tops, a purple floor, a canal of lava
-    id: 6, name: 'Volcano Zone', strength: 600_000, ...span(5), ground: ['#8f62f2', '#7d4ee4'], wall: '#5a4ae0', grass: '#ffbe1a', stone: '#c8b8ff',
-    tint: '#4a7cff', plain: true, nest: 'lava',
-    canal: { z: -2245, width: 16, wave: 12, edge: '#5a3aa8', edgeStone: '#2e1d5e', water: '#ffb21a', deep: '#ff6a10', sheen: '255,90,20' },
-    bridge: { x: 0, span: 36, width: 14, rise: 4, style: 'stone' },
+    // Stage 6, North Africa: bright yellow desert sand round an oasis, mud-brick houses, obelisks and a
+    // pyramid; peach walls topped yellow
+    id: 6, name: 'North Africa', strength: 700_000, ...span(5), ground: ['#ffe24a', '#f8d63c'], wall: '#e8a070', grass: '#ffe24a', stone: '#f4ead2',
   },
   {
-    // the underworld: red and purple walls hung with chains under a jagged black top, a red floor
-    id: 7, name: 'Underworld Zone', strength: 3e6, ...span(6), ground: ['#f23a3a', '#de2a30'], wall: '#d8283a', grass: '#2e1448', stone: '#ffffff',
-    tint: '#7a2ae0', plain: true, nest: 'bone',
-    canal: { z: -2925, width: 16, wave: 12, edge: '#3a2a7a', edgeStone: '#1e1240', water: '#ffb21a', deep: '#ff6a10', sheen: '255,90,20' },
-    bridge: { x: 0, span: 36, width: 14, rise: 4, style: 'dark' },
+    // Stage 7, Africa: golden savanna grass, round houses, a safari lodge, giraffes and elephants under
+    // acacias; peach walls topped yellow
+    id: 7, name: 'Africa', strength: 2_500_000, ...span(6), ground: ['#ffe02a', '#f8d420'], wall: '#e8a070', grass: '#ffe02a', stone: '#f4ead2',
   },
   {
-    // white stone walls under pink cherry blossom, a pale pink floor, a clear blue canal
-    id: 8, name: 'Sakura Zone', strength: 1.5e7, ...span(7), ground: ['#fdf2f8', '#f4dfec'], wall: '#efe9f4', grass: '#ff9ad2', stone: '#ffffff',
-    tint: '#d8cfe8', plain: true, nest: 'blossom',
-    canal: { z: -3725, width: 16, wave: 12, edge: '#e2dcef', edgeStone: '#ffffff', water: '#3ad4f2', deep: '#1fb6ea', lilies: true },
-    bridge: { x: 0, span: 36, width: 14, rise: 6, style: 'red' },
+    // Stage 8, Oceania: the orange outback, red rock spires and mesas with a waterfall, windmills, utes,
+    // and a red and white lighthouse; peach walls topped orange
+    id: 8, name: 'Oceania', strength: 18_000_000, ...span(7), ground: ['#ffb830', '#f8a828'], wall: '#e8a070', grass: '#ff9a2a', stone: '#f4ead2',
   },
   {
-    // cloud walls trimmed in gold and hung with golden frames, a white floor, a pale sky-blue canal
-    id: 9, name: 'Heaven Zone', strength: 8e7, ...span(8), ground: ['#ffffff', '#e6eefc'], wall: '#f2f4fc', grass: '#ffffff', stone: '#ffffff',
-    tint: '#dfe8ff', plain: true, nest: 'cloud',
-    canal: { z: -4585, width: 16, wave: 12, edge: '#ffd23a', edgeStone: '#ffffff', water: '#a8dcff', deep: '#7cc6ff' },
-    bridge: { x: 0, span: 36, width: 14, rise: 5, style: 'gold' },
+    // Stage 9, South Asia: bright lime grass, banyan trees, a pink house with a wooden balcony, prayer
+    // flags; peach walls topped green
+    id: 9, name: 'South Asia', strength: 700_000_000, ...span(8), ground: ['#d8f040', '#c8e838'], wall: '#e8a070', grass: '#9ae040', stone: '#f4ead2',
   },
   {
-    // chocolate walls with pink icing poured over their tops, candy on them, a pink and lilac floor
-    id: 10, name: 'Candy Zone', strength: 4e8, ...span(9), ground: ['#ffa6dc', '#dcaaff'], wall: '#8a4a26', grass: '#ffb0dc', stone: '#ffffff',
-    tint: '#c8783a', plain: true, nest: 'candy', sprinkles: true,
-    canal: { z: -5505, width: 16, wave: 12, edge: '#ffffff', edgeStone: '#ff5a8a', water: '#b06aff', deep: '#9040e8', sheen: '255,220,255' },
-    bridge: { x: 0, span: 36, width: 14, rise: 4, style: 'choc' },
+    // Stage 10, West Asia: pale desert sand, sandstone houses and forts with blue doors, blue domes,
+    // lanterns strung over the path, palms, olives and camels; peach walls topped sand
+    id: 10, name: 'West Asia', strength: 7_000_000_000, ...span(9), ground: ['#fae6a8', '#f4dc98'], wall: '#e8a070', grass: '#fae6a8', stone: '#f4ead2',
   },
   {
-    // walls of starry night sky swirled with galaxies, a magenta and indigo floor, a canal of starlight
-    id: 11, name: 'Galaxy Zone', strength: 2e9, ...span(10), ground: ['#c43ae8', '#4a3ad8'], wall: '#3a2ab0', grass: '#5ae0ff', stone: '#e8e0ff',
-    tint: '#d84ae8', plain: true, nest: 'space',
-    canal: { z: -6505, width: 16, wave: 12, edge: '#6a5ae0', edgeStone: '#5ae0ff', water: '#3ab8ff', deep: '#7a4ae8', sheen: '200,240,255' },
-    bridge: { x: 0, span: 36, width: 14, rise: 4, style: 'space' },
-  },
-  {
-    // lilac stone-brick walls set with glowing cyan crystal, a hot pink and white floor, a cyan canal
-    id: 12, name: 'Crystal Zone', strength: 1e10, ...span(11), ground: ['#ff3ad8', '#ffffff'], wall: '#c0a4f2', grass: '#d8c8ff', stone: '#5ae8ff',
-    tint: '#a8d8ff', plain: true, nest: 'crystal',
-    canal: { z: -7585, width: 16, wave: 12, edge: '#b8a8e8', edgeStone: '#ffffff', water: '#5ae8ff', deep: '#2ac8f0' },
-    bridge: { x: 0, span: 36, width: 14, rise: 4, style: 'crystal' },
+    // Stage 11, the Arctic: deep snow, a giant Christmas tree, wrecked ships frozen in the ice, igloos
+    // round a campfire, ice crystals and frosted trees; slate-blue walls topped with snow
+    id: 11, name: 'Arctic', strength: 9_000_000_000, ...span(10), ground: ['#f8fbff', '#eef4fc'], wall: '#7480a4', grass: '#ffffff', stone: '#e8eef8',
+    plain: true,
   },
 ];
 
@@ -254,61 +231,119 @@ export const EGG_TIMERS = [
 // money: what the pet inside earns, in $ a second (each egg a little more or less, with its weight);
 // weight: the range an egg of the kind weighs, in kg.
 export const ZONE_EGGS = {
+  // Stage 1 (Europe): country eggs painted in their flag's colours. flag.h: stripes top to bottom;
+  // flag.v: stripes running round the egg (left to right); flag.cross: a Nordic cross on flag.bg.
   1: [
-    { id: 'meadow', name: 'Meadow Egg', rarity: 'Common', color: '#bff07a', spots: '#6cc93a', money: 12, weight: [1.2, 3.8] },
-    { id: 'mushroom', name: 'Mushroom Egg', rarity: 'Common', color: '#ffffff', spots: '#e8332e', money: 18, weight: [1.5, 4.5] },
-    { id: 'queenbee', name: 'Queen Bee Egg', rarity: 'Common', color: '#ffc928', spots: '#5a3a12', money: 25, weight: [2, 5.5] },
+    { id: 'russia', name: 'Russia Egg', rarity: 'Common', color: '#ffffff', flag: { h: ['#ffffff', '#1c57c9', '#d52b1e'] }, money: 10, weight: [1, 3] },
+    { id: 'poland', name: 'Poland Egg', rarity: 'Common', color: '#ffffff', flag: { h: ['#ffffff', '#dc143c'] }, money: 12, weight: [1.2, 3.4] },
+    { id: 'netherlands', name: 'Netherlands Egg', rarity: 'Common', color: '#ae1c28', flag: { h: ['#ae1c28', '#ffffff', '#21468b'] }, money: 14, weight: [1.2, 3.8] },
+    { id: 'spain', name: 'Spain Egg', rarity: 'Common', color: '#c60b1e', flag: { h: ['#c60b1e', '#ffc400', '#ffc400', '#c60b1e'] }, money: 17, weight: [1.5, 4.2] },
+    { id: 'germany', name: 'Germany Egg', rarity: 'Common', color: '#1a1a1a', flag: { h: ['#1a1a1a', '#dd0000', '#ffce00'] }, money: 20, weight: [1.6, 4.6] },
+    { id: 'france', name: 'France Egg', rarity: 'Common', color: '#0055a4', flag: { v: ['#0055a4', '#ffffff', '#ef4135'] }, money: 23, weight: [1.8, 5] },
+    { id: 'italy', name: 'Italy Egg', rarity: 'Common', color: '#009246', flag: { v: ['#009246', '#ffffff', '#ce2b37'] }, money: 26, weight: [2, 5.2] },
+    { id: 'sweden', name: 'Sweden Egg', rarity: 'Common', color: '#006aa7', flag: { bg: '#006aa7', cross: '#fecc00' }, money: 30, weight: [2, 5.5] },
   ],
+  // Stage 2 (North America): country eggs in their flags' colours, as in Stage 1.
   2: [
-    { id: 'sand', name: 'Sand Egg', rarity: 'Uncommon', color: '#f6dc96', spots: '#d39a4a', money: 60, weight: [3, 7] },
-    { id: 'prickly', name: 'Prickly Egg', rarity: 'Rare', color: '#7fd65a', spots: '#e9ffe0', money: 120, weight: [4, 9.5] },
-    { id: 'scorpion', name: 'Scorpion Egg', rarity: 'Rare', color: '#f2b24c', spots: '#9a561c', money: 180, weight: [6, 12] },
+    { id: 'usa', name: 'USA Egg', rarity: 'Uncommon', color: '#b22234', flag: { h: ['#3c3b6e', '#ffffff', '#b22234', '#ffffff', '#b22234'] }, money: 40, weight: [2.5, 6] },
+    { id: 'canada', name: 'Canada Egg', rarity: 'Uncommon', color: '#d52b1e', flag: { v: ['#d52b1e', '#ffffff', '#d52b1e'] }, money: 48, weight: [2.8, 6.5] },
+    { id: 'mexico', name: 'Mexico Egg', rarity: 'Uncommon', color: '#006847', flag: { v: ['#006847', '#ffffff', '#ce1126'] }, money: 56, weight: [3, 7] },
+    { id: 'guatemala', name: 'Guatemala Egg', rarity: 'Uncommon', color: '#4997d0', flag: { v: ['#4997d0', '#ffffff', '#4997d0'] }, money: 66, weight: [3.2, 7.6] },
+    { id: 'honduras', name: 'Honduras Egg', rarity: 'Uncommon', color: '#0073cf', flag: { h: ['#0073cf', '#ffffff', '#0073cf'] }, money: 78, weight: [3.5, 8.2] },
+    { id: 'cuba', name: 'Cuba Egg', rarity: 'Uncommon', color: '#002a8f', flag: { h: ['#002a8f', '#ffffff', '#002a8f', '#ffffff', '#002a8f'] }, money: 92, weight: [4, 9] },
+    { id: 'costarica', name: 'Costa Rica Egg', rarity: 'Uncommon', color: '#002b7f', flag: { h: ['#002b7f', '#ffffff', '#ce1126', '#ce1126', '#ffffff', '#002b7f'] }, money: 110, weight: [4.5, 10] },
   ],
+  // Stage 3 (South America): country eggs in their flags' colours. flag.diamond: Brazil's yellow
+  // diamond and blue globe on green, front and back.
   3: [
-    { id: 'frost', name: 'Frost Egg', rarity: 'Epic', color: '#eef8ff', spots: '#8fd2ff', money: 450, weight: [8, 16] },
-    { id: 'glacier', name: 'Glacier Egg', rarity: 'Epic', color: '#9fdcff', spots: '#e8f8ff', money: 650, weight: [10, 20] },
-    { id: 'yeti', name: 'Yeti Egg', rarity: 'Epic', color: '#ffffff', spots: '#7fb6e6', money: 900, weight: [12, 24] },
+    { id: 'brazil', name: 'Brazil Egg', rarity: 'Rare', color: '#009c3b', flag: { diamond: ['#009c3b', '#ffdf00', '#002776'] }, money: 150, weight: [5, 11] },
+    { id: 'argentina', name: 'Argentina Egg', rarity: 'Rare', color: '#74acdf', flag: { h: ['#74acdf', '#ffffff', '#74acdf'] }, money: 180, weight: [5.5, 12] },
+    { id: 'colombia', name: 'Colombia Egg', rarity: 'Rare', color: '#fcd116', flag: { h: ['#fcd116', '#fcd116', '#003893', '#ce1126'] }, money: 215, weight: [6, 13] },
+    { id: 'venezuela', name: 'Venezuela Egg', rarity: 'Rare', color: '#ffcc00', flag: { h: ['#ffcc00', '#00247d', '#cf142b'] }, money: 255, weight: [6.5, 14] },
+    { id: 'peru', name: 'Peru Egg', rarity: 'Rare', color: '#d91023', flag: { v: ['#d91023', '#ffffff', '#d91023'] }, money: 300, weight: [7, 15] },
+    { id: 'uruguay', name: 'Uruguay Egg', rarity: 'Rare', color: '#0038a8', flag: { h: ['#ffffff', '#0038a8', '#ffffff', '#0038a8', '#ffffff'] }, money: 350, weight: [7.5, 16] },
+    { id: 'chile', name: 'Chile Egg', rarity: 'Rare', color: '#d52b1e', flag: { h: ['#ffffff', '#d52b1e'] }, money: 410, weight: [8, 17] },
   ],
+  // Stage 4 (East and Central Asia): country eggs in their flags' colours. flag.disc: [ground, disc,
+  // optional lower half of the disc] (a round emblem on the front and back).
   4: [
-    { id: 'shell', name: 'Shell Egg', rarity: 'Legendary', color: '#ffe0e6', spots: '#f49aae', money: 2_200, weight: [15, 30] },
-    { id: 'pearl', name: 'Pearl Egg', rarity: 'Legendary', color: '#f6f4ff', spots: '#d8d0f4', money: 3_400, weight: [18, 34] },
-    { id: 'kraken', name: 'Kraken Egg', rarity: 'Legendary', color: '#9a5ad8', spots: '#e85a6a', money: 5_000, weight: [22, 40] },
+    { id: 'japan', name: 'Japan Egg', rarity: 'Legendary', color: '#ffffff', flag: { disc: ['#ffffff', '#bc002d'] }, money: 600, weight: [10, 20] },
+    { id: 'southkorea', name: 'South Korea Egg', rarity: 'Legendary', color: '#ffffff', flag: { disc: ['#ffffff', '#cd2e3a', '#0047a0'] }, money: 720, weight: [11, 22] },
+    { id: 'china', name: 'China Egg', rarity: 'Legendary', color: '#de2910', flag: { disc: ['#de2910', '#ffde00'] }, money: 860, weight: [12, 24] },
+    { id: 'vietnam', name: 'Vietnam Egg', rarity: 'Legendary', color: '#da251d', flag: { disc: ['#da251d', '#ffff00'] }, money: 1_000, weight: [13, 26] },
+    { id: 'mongolia', name: 'Mongolia Egg', rarity: 'Legendary', color: '#c4272f', flag: { v: ['#c4272f', '#015197', '#c4272f'] }, money: 1_200, weight: [14, 28] },
+    { id: 'kazakhstan', name: 'Kazakhstan Egg', rarity: 'Legendary', color: '#00afca', flag: { disc: ['#00afca', '#fec50c'] }, money: 1_450, weight: [15, 30] },
+    { id: 'uzbekistan', name: 'Uzbekistan Egg', rarity: 'Legendary', color: '#0099b5', flag: { h: ['#0099b5', '#ffffff', '#1eb53a'] }, money: 1_700, weight: [16, 32] },
   ],
+  // Stage 5 (Southeast Asia): country eggs in their flags' colours
   5: [
-    { id: 'amber', name: 'Amber Egg', rarity: 'Mythic', color: '#ffae22', spots: '#ffd86a', money: 12_000, weight: [30, 55] },
-    { id: 'fossil', name: 'Fossil Egg', rarity: 'Mythic', color: '#f2ece0', spots: '#b8aa90', money: 18_000, weight: [35, 65] },
-    { id: 'trex', name: 'T-Rex Egg', rarity: 'Mythic', color: '#5ac84a', spots: '#2f8a2a', money: 28_000, weight: [40, 80] },
+    { id: 'thailand', name: 'Thailand Egg', rarity: 'Mythic', color: '#a51931', flag: { h: ['#a51931', '#f4f5f8', '#2d2a4a', '#2d2a4a', '#f4f5f8', '#a51931'] }, money: 2_200, weight: [18, 34] },
+    { id: 'indonesia', name: 'Indonesia Egg', rarity: 'Mythic', color: '#ce1126', flag: { h: ['#ce1126', '#ffffff'] }, money: 2_700, weight: [19, 36] },
+    { id: 'philippines', name: 'Philippines Egg', rarity: 'Mythic', color: '#0038a8', flag: { h: ['#0038a8', '#ce1126'] }, money: 3_200, weight: [20, 38] },
+    { id: 'malaysia', name: 'Malaysia Egg', rarity: 'Mythic', color: '#cc0001', flag: { h: ['#cc0001', '#ffffff', '#cc0001', '#ffffff', '#cc0001', '#ffffff', '#cc0001'] }, money: 3_800, weight: [21, 40] },
+    { id: 'myanmar', name: 'Myanmar Egg', rarity: 'Mythic', color: '#fecb00', flag: { h: ['#fecb00', '#34b233', '#ea2839'] }, money: 4_500, weight: [22, 42] },
+    { id: 'cambodia', name: 'Cambodia Egg', rarity: 'Mythic', color: '#032ea1', flag: { h: ['#032ea1', '#e00025', '#e00025', '#032ea1'] }, money: 5_300, weight: [23, 44] },
+    { id: 'laos', name: 'Laos Egg', rarity: 'Mythic', color: '#002868', flag: { disc: ['#002868', '#ffffff'] }, money: 6_200, weight: [24, 46] },
   ],
+  // Stage 6 (North Africa): country eggs in their flags' colours
   6: [
-    { id: 'magma', name: 'Magma Egg', rarity: 'Cosmic', color: '#c8461a', spots: '#ffc21a', money: 65_000, weight: [50, 90] },
-    { id: 'phoenix', name: 'Phoenix Egg', rarity: 'Cosmic', color: '#ffb21a', spots: '#ff5a10', money: 95_000, weight: [45, 85] },
+    { id: 'egypt', name: 'Egypt Egg', rarity: 'Cosmic', color: '#ce1126', flag: { h: ['#ce1126', '#ffffff', '#000000'] }, money: 8_000, weight: [26, 48] },
+    { id: 'morocco', name: 'Morocco Egg', rarity: 'Cosmic', color: '#c1272d', flag: { disc: ['#c1272d', '#006233'] }, money: 9_500, weight: [27, 50] },
+    { id: 'algeria', name: 'Algeria Egg', rarity: 'Cosmic', color: '#006233', flag: { v: ['#006233', '#ffffff'] }, money: 11_000, weight: [28, 52] },
+    { id: 'tunisia', name: 'Tunisia Egg', rarity: 'Cosmic', color: '#e70013', flag: { disc: ['#e70013', '#ffffff'] }, money: 13_000, weight: [29, 54] },
+    { id: 'libya', name: 'Libya Egg', rarity: 'Cosmic', color: '#239e46', flag: { h: ['#e70013', '#000000', '#000000', '#239e46'] }, money: 15_000, weight: [30, 56] },
+    { id: 'sudan', name: 'Sudan Egg', rarity: 'Cosmic', color: '#d21034', flag: { h: ['#d21034', '#ffffff', '#000000'] }, money: 17_500, weight: [31, 58] },
+    { id: 'kenya', name: 'Kenya Egg', rarity: 'Cosmic', color: '#bb0000', flag: { h: ['#000000', '#ffffff', '#bb0000', '#ffffff', '#006600'] }, money: 20_000, weight: [32, 60] },
   ],
+  // Stage 7 (Africa): country eggs in their flags' colours
   7: [
-    { id: 'brimstone', name: 'Brimstone Egg', rarity: 'Secret', color: '#ff7a1a', spots: '#c8281a', money: 320_000, weight: [70, 130] },
-    { id: 'bone', name: 'Bone Egg', rarity: 'Secret', color: '#f8f6f2', spots: '#9a9aa8', money: 480_000, weight: [80, 150] },
+    { id: 'southafrica', name: 'South Africa Egg', rarity: 'Secret', color: '#007749', flag: { h: ['#e03c31', '#ffffff', '#007749', '#ffffff', '#001489'] }, money: 26_000, weight: [34, 62] },
+    { id: 'nigeria', name: 'Nigeria Egg', rarity: 'Secret', color: '#008751', flag: { v: ['#008751', '#ffffff', '#008751'] }, money: 30_000, weight: [35, 64] },
+    { id: 'ghana', name: 'Ghana Egg', rarity: 'Secret', color: '#fcd116', flag: { h: ['#ce1126', '#fcd116', '#006b3f'] }, money: 35_000, weight: [36, 66] },
+    { id: 'ethiopia', name: 'Ethiopia Egg', rarity: 'Secret', color: '#078930', flag: { h: ['#078930', '#fcdd09', '#da121a'] }, money: 40_000, weight: [37, 68] },
+    { id: 'senegal', name: 'Senegal Egg', rarity: 'Secret', color: '#fdef42', flag: { v: ['#00853f', '#fdef42', '#e31b23'] }, money: 46_000, weight: [38, 70] },
+    { id: 'cameroon', name: 'Cameroon Egg', rarity: 'Secret', color: '#ce1126', flag: { v: ['#007a5e', '#ce1126', '#fcd116'] }, money: 53_000, weight: [39, 72] },
+    { id: 'tanzania', name: 'Tanzania Egg', rarity: 'Secret', color: '#1eb53a', flag: { h: ['#1eb53a', '#fcd116', '#000000', '#fcd116', '#00a3dd'] }, money: 60_000, weight: [40, 74] },
   ],
+  // Stage 8 (Oceania): country eggs in their flags' colours
   8: [
-    { id: 'blossom', name: 'Blossom Egg', rarity: 'Eternal', color: '#ffe4f2', spots: '#ff7fc0', money: 1_600_000, weight: [100, 180] },
-    { id: 'lantern', name: 'Lantern Egg', rarity: 'Eternal', color: '#ff9a2a', spots: '#e85a10', money: 2_100_000, weight: [105, 190] },
-    { id: 'kitsune', name: 'Kitsune Egg', rarity: 'Eternal', color: '#ffffff', spots: '#e0141e', money: 2_800_000, weight: [120, 210] },
+    { id: 'australia', name: 'Australia Egg', rarity: 'Eternal', color: '#012169', flag: { h: ['#012169', '#ffffff', '#e4002b', '#012169', '#012169'] }, money: 70_000, weight: [42, 76] },
+    { id: 'newzealand', name: 'New Zealand Egg', rarity: 'Eternal', color: '#012169', flag: { h: ['#012169', '#c8102e', '#012169', '#ffffff', '#012169'] }, money: 82_000, weight: [43, 78] },
+    { id: 'fiji', name: 'Fiji Egg', rarity: 'Eternal', color: '#68bfe5', flag: { h: ['#68bfe5', '#ffffff', '#68bfe5'] }, money: 95_000, weight: [44, 80] },
+    { id: 'papuanewguinea', name: 'Papua New Guinea Egg', rarity: 'Eternal', color: '#ce1126', flag: { v: ['#000000', '#ce1126'] }, money: 110_000, weight: [45, 82] },
+    { id: 'samoa', name: 'Samoa Egg', rarity: 'Eternal', color: '#ce1126', flag: { h: ['#002b7f', '#ce1126', '#ce1126'] }, money: 125_000, weight: [46, 84] },
+    { id: 'tonga', name: 'Tonga Egg', rarity: 'Eternal', color: '#c10000', flag: { h: ['#c10000', '#ffffff', '#c10000'] }, money: 142_000, weight: [47, 86] },
+    { id: 'palau', name: 'Palau Egg', rarity: 'Eternal', color: '#4aadd6', flag: { disc: ['#4aadd6', '#ffde00'] }, money: 160_000, weight: [48, 88] },
   ],
+  // Stage 9 (South Asia): country eggs in their flags' colours
   9: [
-    { id: 'cloud', name: 'Cloud Egg', rarity: 'Divine', color: '#ffffff', spots: '#dce8ff', money: 7_000_000, weight: [150, 260] },
-    { id: 'holo', name: 'Holo Egg', rarity: 'Divine', color: '#e8f0ff', spots: '#ffd8f4', money: 10_000_000, weight: [170, 290] },
+    { id: 'india', name: 'India Egg', rarity: 'Divine', color: '#ff9933', flag: { h: ['#ff9933', '#ffffff', '#138808'] }, money: 220_000, weight: [50, 90] },
+    { id: 'pakistan', name: 'Pakistan Egg', rarity: 'Divine', color: '#01411c', flag: { v: ['#ffffff', '#01411c', '#01411c', '#01411c'] }, money: 260_000, weight: [51, 92] },
+    { id: 'bangladesh', name: 'Bangladesh Egg', rarity: 'Divine', color: '#006a4e', flag: { disc: ['#006a4e', '#f42a41'] }, money: 300_000, weight: [52, 94] },
+    { id: 'srilanka', name: 'Sri Lanka Egg', rarity: 'Divine', color: '#8d153a', flag: { v: ['#00534e', '#eb7400', '#8d153a', '#8d153a', '#8d153a'] }, money: 350_000, weight: [53, 96] },
+    { id: 'nepal', name: 'Nepal Egg', rarity: 'Divine', color: '#dc143c', flag: { h: ['#dc143c', '#003893', '#dc143c', '#003893'] }, money: 400_000, weight: [54, 98] },
+    { id: 'bhutan', name: 'Bhutan Egg', rarity: 'Divine', color: '#ffd520', flag: { h: ['#ffd520', '#ffd520', '#ff4e12', '#ff4e12'] }, money: 460_000, weight: [55, 100] },
+    { id: 'maldives', name: 'Maldives Egg', rarity: 'Divine', color: '#d21034', flag: { disc: ['#d21034', '#007e3a'] }, money: 520_000, weight: [56, 102] },
   ],
+  // Stage 11 (the Arctic): Nordic and Baltic country eggs in their flags' colours
   11: [
-    { id: 'astropup', name: 'Astro Pup Egg', rarity: 'Divine', color: '#ffffff', spots: '#ff8a1a', money: 110_000_000, weight: [260, 440] },
-    { id: 'solarlion', name: 'Solar Lion Egg', rarity: 'Divine', color: '#ffd23a', spots: '#ff8a1a', money: 150_000_000, weight: [280, 470] },
-    { id: 'saucer', name: 'Saucer Alien Egg', rarity: 'Divine', color: '#8aff5a', spots: '#c8c8d8', money: 200_000_000, weight: [300, 500] },
+    { id: 'norway', name: 'Norway Egg', rarity: 'Divine', color: '#ba0c2f', flag: { bg: '#ba0c2f', cross: '#00205b' }, money: 1_600_000, weight: [66, 118] },
+    { id: 'denmark', name: 'Denmark Egg', rarity: 'Divine', color: '#c8102e', flag: { bg: '#c8102e', cross: '#ffffff' }, money: 1_850_000, weight: [67, 120] },
+    { id: 'finland', name: 'Finland Egg', rarity: 'Divine', color: '#ffffff', flag: { bg: '#ffffff', cross: '#002f6c' }, money: 2_100_000, weight: [68, 122] },
+    { id: 'iceland', name: 'Iceland Egg', rarity: 'Divine', color: '#02529c', flag: { bg: '#02529c', cross: '#dc1e35' }, money: 2_450_000, weight: [69, 124] },
+    { id: 'estonia', name: 'Estonia Egg', rarity: 'Divine', color: '#0072ce', flag: { h: ['#0072ce', '#000000', '#ffffff'] }, money: 2_850_000, weight: [70, 126] },
+    { id: 'latvia', name: 'Latvia Egg', rarity: 'Divine', color: '#9e3039', flag: { h: ['#9e3039', '#9e3039', '#ffffff', '#9e3039', '#9e3039'] }, money: 3_350_000, weight: [71, 128] },
+    { id: 'lithuania', name: 'Lithuania Egg', rarity: 'Divine', color: '#fdb913', flag: { h: ['#fdb913', '#006a44', '#c1272d'] }, money: 4_000_000, weight: [72, 130] },
   ],
-  12: [
-    { id: 'rubyrhino', name: 'Ruby Rhino Egg', rarity: 'Divine', color: '#ffffff', spots: '#e8284a', money: 600_000_000, weight: [380, 620] },
-    { id: 'prismstag', name: 'Prism Stag Egg', rarity: 'Divine', color: '#e8e0ff', spots: '#5ae8ff', money: 850_000_000, weight: [400, 660] },
-    { id: 'diamonddragon', name: 'Diamond Dragon Egg', rarity: 'Divine', color: '#d8f4ff', spots: '#b06aff', money: 1_200_000_000, weight: [450, 720] },
-  ],
+  // Stage 10 (West Asia): country eggs in their flags' colours
   10: [
-    { id: 'lollipop', name: 'Lollipop Egg', rarity: 'Divine', color: '#ff5aa8', spots: '#5ac8ff', money: 30_000_000, weight: [200, 340] },
-    { id: 'sprinkle', name: 'Sprinkle Egg', rarity: 'Divine', color: '#ffd8ec', spots: '#ff4a8a', money: 42_000_000, weight: [220, 380] },
+    { id: 'saudiarabia', name: 'Saudi Arabia Egg', rarity: 'Divine', color: '#006c35', flag: { h: ['#006c35', '#ffffff', '#006c35', '#006c35'] }, money: 600_000, weight: [58, 104] },
+    { id: 'uae', name: 'UAE Egg', rarity: 'Divine', color: '#00732f', flag: { h: ['#00732f', '#ffffff', '#000000'] }, money: 700_000, weight: [59, 106] },
+    { id: 'turkey', name: 'Turkey Egg', rarity: 'Divine', color: '#e30a17', flag: { disc: ['#e30a17', '#ffffff'] }, money: 800_000, weight: [60, 108] },
+    { id: 'iran', name: 'Iran Egg', rarity: 'Divine', color: '#239f40', flag: { h: ['#239f40', '#ffffff', '#da0000'] }, money: 920_000, weight: [61, 110] },
+    { id: 'iraq', name: 'Iraq Egg', rarity: 'Divine', color: '#ce1126', flag: { h: ['#ce1126', '#ffffff', '#000000'] }, money: 1_050_000, weight: [62, 112] },
+    { id: 'jordan', name: 'Jordan Egg', rarity: 'Divine', color: '#007a3d', flag: { h: ['#000000', '#ffffff', '#007a3d'] }, money: 1_200_000, weight: [63, 114] },
+    { id: 'qatar', name: 'Qatar Egg', rarity: 'Divine', color: '#8a1538', flag: { v: ['#ffffff', '#8a1538', '#8a1538'] }, money: 1_400_000, weight: [64, 116] },
   ],
 };
 

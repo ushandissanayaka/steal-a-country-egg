@@ -783,7 +783,9 @@ const WEAVERS = [
   ['trackW', -60], ['trackW', -280], ['trackE', -260], ['trackE', -40],
 ];
 
-export function buildBeanstalks(scene) {
+// stalks: false leaves out the beanstalks, their high ground and every vine over the walls, and
+// builds only the sky's clouds.
+export function buildBeanstalks(scene, { stalks = true } = {}) {
   const parts = {
     far: new Mesher(), farLeaves: new Mesher(), clouds: new Mesher(), glow: new Mesher(), gold: new Mesher(), sprites: [],
   };
@@ -792,7 +794,7 @@ export function buildBeanstalks(scene) {
   const ground = new Voxels();
   const rand = rng(777);
 
-  STALKS.forEach((s, i) => {
+  if (stalks) STALKS.forEach((s, i) => {
     // the high ground it grows from: a grassy block the height of the walls, right up against them
     const y = H;
     const mound = moundOf(s);
@@ -807,7 +809,7 @@ export function buildBeanstalks(scene) {
       runner(near, nearLeaves, face, from, u + (rand() - 0.5) * 12, 2.8 + rand() * 1.6, rand);
     }
   });
-  for (const [face, u] of WEAVERS) weaver(near, nearLeaves, face, u + (rand() - 0.5) * 10, rand);
+  if (stalks) for (const [face, u] of WEAVERS) weaver(near, nearLeaves, face, u + (rand() - 0.5) * 10, rand);
 
   // The sky's clouds, in the same style as the rings round the beanstalks (fluffy, flat-bottomed,
   // white where the sun hits them, soft blue in their shade) and at the same heights, so the stalks
@@ -859,6 +861,12 @@ export function buildBeanstalks(scene) {
   parts.sprites.forEach((sp) => scene.add(sp));
 
   return {
+    // at night the clouds fade away, leaving the sky empty and black
+    setNight(k) {
+      skyClouds.material.transparent = k > 0;
+      skyClouds.material.opacity = 1 - k;
+      skyClouds.visible = k < 0.99;
+    },
     update(dt, time, viewer = null) {
       TIME.value = time;
       // the window lights and the eggs' glow flicker gently, like lamps, and fade into the mist far away

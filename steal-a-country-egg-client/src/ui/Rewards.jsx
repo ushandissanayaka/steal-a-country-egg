@@ -1,9 +1,13 @@
-// Offline Cash (opens by itself when you come back: what your frame earned while you were away, to
+// Daily Rewards (opens by itself when you join and today's reward is waiting: 7 days in a row, the
+// 7th a big Divine country), Offline Cash (opens by itself when you come back: what your frame earned while you were away, to
 // Claim or take 2x) and Playtime Gifts (12 gifts a day unlocked by playtime, opened from the gift
 // button on the right, which counts down to the next one).
 
 import { formatMoney } from '../shared/gameData.js';
-import { PLAYTIME_GIFTS } from '../game/systems/shopData.js';
+import { PLAYTIME_GIFTS, DAILY_REWARDS } from '../game/systems/shopData.js';
+import { PET_BY_NAME } from '../game/entities/Pets.js';
+import { petIcon } from './petIcons.js';
+import { icon3d } from './icons3d.js';
 import { FlexIcon } from './art.jsx';
 
 const O = '#16131f';
@@ -119,5 +123,51 @@ export function GiftButton({ gifts, onOpen }) {
       <GiftBox color="pink" clock />
       <small className={ready ? 'ready' : ''}>{ready ? 'CLAIM!' : next ? clock(next.at - secs) : 'DONE'}</small>
     </button>
+  );
+}
+
+// ---------------------------------------------------------------- Daily Rewards
+
+function DayArt({ r }) {
+  if (r.kind === 'pet') return <img className="dr-art pet" src={petIcon(r.pet)} alt="" draggable="false" />;
+  return <img className="dr-art" src={icon3d(r.icon)} alt="" draggable="false" />;
+}
+
+export function DailyRewards({ daily, act, onClose }) {
+  const day = daily?.day || 0;
+  const ready = !!daily?.ready;
+  const state = (i) => (i < day ? 'done' : i === day && ready ? 'ready' : 'locked');
+  const label = (i) => ({ done: '✔ CLAIMED', ready: 'CLAIM!', locked: i === day ? clock((daily?.nextIn || 0) / 1000) : 'LOCKED' })[state(i)];
+  const grand = DAILY_REWARDS[6];
+  const gs = state(6);
+  const gp = PET_BY_NAME[grand.pet];
+  const card = (r, i) => (
+    <button type="button" key={r.day} className={`dr-card ${r.theme} ${state(i)}`} disabled={state(i) !== 'ready'} onClick={() => act('claimDaily')}>
+      <b className="dr-day">Day {r.day}</b>
+      <DayArt r={r} />
+      <small className={`dr-label ${r.kind}`}>{r.label}</small>
+      <i className="dr-state">{label(i)}</i>
+    </button>
+  );
+  return (
+    <div className="popup-wrap" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="v2-pop daily">
+        <header className="v2-head green"><h1>Daily Rewards</h1><button type="button" className="v2-x" onClick={onClose}>✕</button></header>
+        <div className="dr-body">
+          <div className="dr-grid">{DAILY_REWARDS.slice(0, 4).map(card)}</div>
+          <div className="dr-grid two">{DAILY_REWARDS.slice(4, 6).map((r, i) => card(r, i + 4))}</div>
+          <div className={`dr-grand ${gs}`}>
+            <div className="rays" />
+            <b className="dr-day big">DAY 7</b>
+            <span className="dr-grand-name">{grand.label} <em>${formatMoney(gp?.kind?.money || 0).slice(1)}/s</em></span>
+            <i className="dr-state big">{label(6)}</i>
+            <img className="dr-grand-pet" src={petIcon(grand.pet)} alt="" draggable="false" />
+            <button type="button" className={`v2-buy big ${gs === 'ready' ? 'green' : gs === 'done' ? 'grey' : 'locked'}`} disabled={gs !== 'ready'} onClick={() => act('claimDaily')}>
+              {gs === 'ready' ? 'CLAIM!' : gs === 'done' ? 'CLAIMED' : 'LOCKED'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

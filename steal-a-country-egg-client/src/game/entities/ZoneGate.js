@@ -1,5 +1,5 @@
 // The archways across the world: a thick brick beam resting on the two walls, high above the ground.
-// The first one (between the plaza and the Grass Zone) carries a big sign with the giant egg timers
+// The first one (between the plaza and Stage 1 (Europe)) carries a big sign with the giant egg timers
 // ("??? Gargantuan Egg · Spawns in 3:54"); the next ones say which zone starts there.
 
 import * as THREE from 'three';

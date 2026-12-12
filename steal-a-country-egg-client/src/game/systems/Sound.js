@@ -2,7 +2,7 @@
 // it starts instantly on any connection):
 //   music   a fast, bouncy background tune (about 150 BPM) that loops: drums, a bass line, chords and
 //           a bright lead melody over four chords
-//   hit     the hammer smashing an egg: a heavy thump with a crack
+//   hit     an egg cracking open: a heavy thump with a crack
 //   click   every UI button: a water-drop "bloop"
 //   coins   upgrades: a shower of coins being collected
 //   roar    the guardian's deep growling roar when you steal its egg's pet and it comes after you
@@ -186,7 +186,7 @@ class SoundSystem {
 
   now() { return this.ctx ? this.ctx.currentTime : 0; }
 
-  // the hammer smashing an egg: a deep thud, a woody knock and a sharp crack of shell
+  // an egg cracking open: a deep thud, a woody knock and a sharp crack of shell
   hit(strength = 1) {
     if (!this.ctx) return;
     const t = this.now(), ctx = this.ctx, bus = this.sfxBus;
@@ -237,6 +237,22 @@ class SoundSystem {
     g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
     o2.connect(g2).connect(this.sfxBus);
     o2.start(t + 0.05); o2.stop(t + 0.18);
+  }
+
+  // the day/night countdown: a clock tick each second, a brighter beep for the last three
+  countTick(big = false) {
+    if (!this.ctx) return;
+    const t = this.now();
+    this.tone(this.sfxBus, 'square', big ? hz(84) : hz(76), t, big ? 0.16 : 0.06, big ? 0.12 : 0.07, { cutoff: 3000 });
+    this.noiseHit(this.sfxBus, t, 0.03, 0.12, { type: 'highpass', freq: 6000 });
+  }
+
+  // the day/night wall flying away: a rising whoosh and a bright chord
+  whoosh() {
+    if (!this.ctx) return;
+    const t = this.now();
+    this.noiseHit(this.sfxBus, t, 0.9, 0.35, { type: 'bandpass', freq: 900, q: 0.6 });
+    [72, 76, 79, 84].forEach((n, i) => this.tone(this.sfxBus, 'triangle', hz(n), t + 0.05 + i * 0.06, 0.6, 0.08));
   }
 
   // an upgrade: a cascade of coins being collected (bright two-note "ka-ching"s rising)

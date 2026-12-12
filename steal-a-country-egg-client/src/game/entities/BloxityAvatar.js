@@ -565,7 +565,7 @@ export class BloxityAvatar {
       this._swing('LegL_Offset', s);
       this._swing('LegR_Offset', -s);
       this._swing('ArmL_Offset', -s * armFree);
-      // with the hammer in hand the right arm holds it up, steady, instead of swinging it back and forth
+      // with a tool in hand the right arm holds it up, steady, instead of swinging it back and forth
       this._swing('ArmR_Offset', this.toolOut && this.tool?.visible ? -0.85 : s * armFree);
     } else if (anim === 'jump' || anim === 'fall') {
       const up = (anim === 'jump' ? -2.9 : -2.5) * armFree;
@@ -618,14 +618,9 @@ export class BloxityAvatar {
 
     if (this.holdK > 0.001) {
       const bob = this.anim === 'walk' ? Math.sin(this.walkPhase * 2) * 0.06 : 0;
-      this._swing('ArmL_Offset', (HOLD_ARM_ANGLE + bob) * this.holdK);
-      this._swing('ArmR_Offset', (HOLD_ARM_ANGLE + bob) * this.holdK);
-    }
-
-    // lifting the dumbbell: the hammer is put away and the right arm curls the weight up and down
-    if (this.lifting) {
-      if (this.tool) this.tool.visible = false;
-      this._swing('ArmR_Offset', -(0.5 + 1.9 * (this.liftK || 0)));
+      const ang = this.holdAngle ?? HOLD_ARM_ANGLE; // holdAngle: a pose of its own (e.g. -3 = straight up, for NPCs)
+      this._swing('ArmL_Offset', (ang + bob) * this.holdK);
+      this._swing('ArmR_Offset', (ang + bob) * this.holdK);
     }
 
     if (this.punchT > 0) {

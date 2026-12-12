@@ -1,6 +1,6 @@
 // Touch controls for phones and tablets: a joystick to walk (bottom left), Jump, and an E button that
 // does what E does (take a hatched pet and ride it, or get off). Turning the camera is a one-finger
-// drag on the screen, zoom is a pinch, and a tap swings the hammer. Shown only on touch screens, and
+// drag on the screen, zoom is a pinch, and E is held to open an egg or climb on a pet. Shown only on touch screens, and
 // hidden while a popup or panel is open (so they never cover its buttons).
 
 import { useEffect, useRef, useState } from 'react';
@@ -69,6 +69,11 @@ export default function MobileControls({ game }) {
       >
         <span>E</span>
       </button>
+      {ui.tools?.tool && (
+        <button type="button" className={`touch-btn use ${ui.tools.tool}`} aria-label={ui.tools.tool === 'bat' ? 'Swing' : 'Set trap'} onPointerDown={() => game.current?.useTool()}>
+          <span>{ui.tools.tool === 'bat' ? 'HIT' : 'TRAP'}</span>
+        </button>
+      )}
       <button type="button" className="touch-btn jump" aria-label="Jump" onPointerDown={() => input()?.jump()}>
         <svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l7 8h-4v8H9v-8H5z" fill="#fff" /></svg>
       </button>

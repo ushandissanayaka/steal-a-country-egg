@@ -1,126 +1,180 @@
-// The Shop, like the reference game's: a green title bar with a red ✕, a dark scrolling body with
-// Game Passes, Strength Packs (the dumbbell upgrade and six packs), Money Packs, Potions and Codes,
-// and the Passes / Strength / Money / Potions tabs down its right side that jump to each section.
-// Everything is bought with the cash you earn in the game (Money Packs cost Strength).
+// The Shop, laid out like the reference video's: a magenta checkered title bar with a red X, an olive
+// body that scrolls through Server Luck, the limited Crown Egg, Packs, the Strength Multiplier,
+// Game Passes, Strength packs, Money packs and Codes; on the right the tabs (Packs, Passes,
+// Strength, Money) jump to their section. Everything is bought with the cash you earn in the game
+// (Money packs trade Strength for cash). Every picture is a 3D model.
 
-import { useRef, useState } from 'react';
-import { formatMoney } from '../shared/gameData.js';
-import { PASSES, DUMBBELLS, STRENGTH_PACKS, MONEY_PACKS, POTIONS, POTION_MINUTES } from '../game/systems/shopData.js';
-import { TabIcon, PassArt, DumbbellUpgradeArt, StrengthArt, MoneyArt, PotionArt, GiftIcon, CashIcon, FlexIcon } from './art.jsx';
+import { useEffect, useRef, useState } from 'react';
+import { formatMoney, RARITY_COLOR } from '../shared/gameData.js';
+import { PASSES, STRENGTH_MULT, LUCK, PACKS, CROWN_EGG, STRENGTH_PACKS, MONEY_PACKS } from '../game/systems/shopData.js';
+import { ZONE_PETS } from '../game/entities/Pets.js';
+import { petIcon } from './petIcons.js';
+import { icon3d } from './icons3d.js';
 
-const short = (n) => formatMoney(n).slice(1); // 1500000 -> 1.5M
+const I3 = ({ name, className = '' }) => <img className={`i3d ${className}`} src={icon3d(name)} alt="" draggable="false" />;
+const short = (n) => formatMoney(n).slice(1);
+const clock = (ms) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  const p = (n) => String(n).padStart(2, '0');
+  return d > 0 ? `${d}d ${p(h)}:${p(m)}:${p(x)}` : `${p(h)}:${p(m)}:${p(x)}`;
+};
 
-function Price({ cash, strength, owned, onBuy, can }) {
-  if (owned) return <button type="button" className="price owned" disabled>OWNED</button>;
+// a price button: green when you can afford it, red when you can't
+function Buy({ price, strength, can, onClick, label, owned }) {
+  if (owned) return <button type="button" className="v2-buy grey" disabled>OWNED</button>;
   return (
-    <button type="button" className={`price ${can ? '' : 'poor'}`} onClick={onBuy}>
-      {strength ? <FlexIcon /> : <CashIcon />}
-      {strength ? short(strength) : `$${short(cash)}`}
+    <button type="button" className={`v2-buy ${can ? 'green' : 'red'}`} onClick={onClick}>
+      {strength ? <I3 name="dumbbell" className="xs" /> : <I3 name="cash" className="xs" />}
+      {label || (strength ? short(strength) : `$${short(price)}`)}
     </button>
   );
 }
 
-function Gift({ onGift }) {
-  return <button type="button" className="gift" onClick={onGift} aria-label="Gift"><GiftIcon /></button>;
-}
+function SectionTitle({ id, children }) { return <div className="shop-sec" id={`shop-${id}`}><i /><b>{children}</b><i /></div>; }
 
-const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+const PASS_TEXT = {
+  cash: 'Earn twice the money from every country!',
+  luck: 'Every egg you hatch rolls twice: the rarer wins!',
+  goldbat: 'A golden bat: hit from further away!',
+  megatrap: '5 traps that hold for 6 seconds!',
+};
+const PASS_ICON = { cash: 'money:3', luck: 'clover', goldbat: 'bat:gold', megatrap: 'trap' };
 
 export default function Shop({ ui, act, onClose }) {
-  const body = useRef(null);
-  const refs = { passes: useRef(null), strength: useRef(null), money: useRef(null), potions: useRef(null) };
-  const [code, setCode] = useState('');
   const econ = ui.econ || {};
-  const stats = ui.stats || {};
-  const cash = stats.cash || 0, strength = stats.strength || 0;
-  const level = econ.dumbbell || 0;
-  const from = DUMBBELLS[level], to = DUMBBELLS[level + 1];
-  const jump = (k) => body.current?.scrollTo({ top: refs[k].current.offsetTop - 8, behavior: 'smooth' });
+  const cash = ui.stats?.cash || 0, strength = ui.stats?.strength || 0;
+  const passes = econ.passes || {};
+  const luckLeft = econ.potions?.luck || 0;
+  const body = useRef(null);
+  const [now, setNow] = useState(Date.now());
+  const [code, setCode] = useState('');
+  const [tab, setTab] = useState('packs');
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const jump = (id) => {
+    setTab(id);
+    const el = body.current?.querySelector(`#shop-${id}`);
+    if (el) body.current.scrollTo({ top: el.offsetTop - 8, behavior: 'smooth' });
+  };
+  const crownLeft = CROWN_EGG.ends - now;
+  const sample = (zone) => (ZONE_PETS[zone] || ZONE_PETS[1])[0].name;
 
   return (
     <div className="popup-wrap" onPointerDown={(e) => e.stopPropagation()}>
-      <div className="popup shop">
-        <header className="green"><h1>Shop</h1><button type="button" className="close" onClick={onClose}>✕</button></header>
-        <div className="popup-body" ref={body}>
-          <h2 ref={refs.passes} className="sec green">~Game Passes~</h2>
-          <div className="grid two">
-            {PASSES.map((p) => (
-              <div key={p.id} className={`card pass ${p.theme}`}>
-                <div className="pass-art"><PassArt kind={p.art} /></div>
-                <div className="pass-text">
-                  <b>{p.title}</b>
-                  {p.line1 && <span>{p.line1}</span>}
-                  <span>{p.line2.map((t, i) => (t === '2x' ? <em key={i}>{t}</em> : t))}</span>
+      <div className="v2-shop-wrap">
+        <div className="v2-pop shop2">
+          <header className="v2-head magenta"><h1>SHOP</h1><button type="button" className="v2-x" onClick={onClose}>✕</button></header>
+          <div className="shop2-body" ref={body}>
+            {/* Server Luck */}
+            <div className="card luck">
+              <I3 name="clover" className="bg-art" />
+              <div className="luck-top"><b className="c-title">SERVER LUCK!</b><span className={`luck-state ${luckLeft > 0 ? 'on' : ''}`}>{luckLeft > 0 ? `ACTIVE ${clock(luckLeft * 1000).slice(3)}` : 'NOT ACTIVE'}</span></div>
+              <small className="c-sub">Current: x{luckLeft > 0 || passes.luck ? 2 : 1}</small>
+              <div className="luck-mid"><span>x1</span><i className="arrow" /><span className="x2">x2</span></div>
+              <div className="luck-foot"><small>+{LUCK.minutes} min, every egg rolls twice!</small><Buy price={LUCK.price} can={cash >= LUCK.price} onClick={() => act('buy', 'luck')} /></div>
+            </div>
+
+            {/* Crown Egg */}
+            <div className="card crown">
+              <div className="crown-top"><span className="new">New!</span><b className="c-title gold">CROWN EGG</b><span className="timer">{crownLeft > 0 ? clock(crownLeft) : 'ENDED'}</span></div>
+              <b className="limited">Limited Time!</b>
+              <div className="crown-row">
+                <I3 name="kingegg" className="crown-egg" />
+                <div className="odds">
+                  {CROWN_EGG.pool.map((p) => (
+                    <div key={p.zone} className="odd" style={{ '--rc': RARITY_COLOR[(ZONE_PETS[p.zone] || [])[0]?.rarity] || '#fff' }}>
+                      <img src={petIcon(sample(p.zone))} alt="" /><b>{p.chance}%</b>
+                    </div>
+                  ))}
                 </div>
-                <div className="buy-row"><Gift onGift={() => act('gift')} /><Price cash={p.price} owned={econ.passes?.[p.id]} can={cash >= p.price} onBuy={() => act('buy', 'pass', p.id)} /></div>
               </div>
-            ))}
-          </div>
-
-          <h2 ref={refs.strength} className="sec blue">~Strength Packs~</h2>
-          <div className="card dumbbell-up">
-            <h3><span className="rainbow">UPGRADE</span> DUMBBELL!</h3>
-            {to ? (
-              <>
-                <p>{to.name} <em>+{short(to.perRep)}</em>/rep</p>
-                <DumbbellUpgradeArt from={from} to={to} />
-                <div className="buy-row center"><Price cash={to.price} can={cash >= to.price} onBuy={() => act('buy', 'dumbbell')} /></div>
-              </>
-            ) : <p>Your dumbbell is maxed out! <em>+{short(from.perRep)}</em>/rep</p>}
-          </div>
-          <div className="grid three">
-            {STRENGTH_PACKS.map((p) => (
-              <div key={p.id} className="card pack blue">
-                {p.tag && <i className={`tag ${p.tag.startsWith('BEST DEAL') ? 'gold' : ''}`}>{p.tag}</i>}
-                <StrengthArt kind={p.art} />
-                <b className="amount"><em>+{short(p.amount)}</em> STRENGTH</b>
-                <div className="buy-row"><Gift onGift={() => act('gift')} /><Price cash={p.price} can={cash >= p.price} onBuy={() => act('buy', 'strength', p.id)} /></div>
+              <div className="crown-buys">
+                {CROWN_EGG.buys.map((b) => (
+                  <div key={b.n} className="cb"><I3 name="gift" className="gift" /><Buy price={b.price} can={cash >= b.price} onClick={() => act('buyCrown', b.n)} /><small>{b.label}</small></div>
+                ))}
               </div>
-            ))}
-          </div>
+            </div>
 
-          <h2 ref={refs.money} className="sec green">~Money Packs~</h2>
-          <p className="note">Trade your Strength for cash!</p>
-          <div className="grid three money">
-            {MONEY_PACKS.map((p) => (
-              <div key={p.id} className={`card pack green ${p.wide ? 'wide' : ''}`}>
-                <MoneyArt kind={p.art} />
-                <b className="amount">${short(p.amount)}</b>
-                <div className="buy-row"><Gift onGift={() => act('gift')} /><Price strength={p.strength} can={strength >= p.strength} onBuy={() => act('buy', 'money', p.id)} /></div>
-              </div>
-            ))}
-          </div>
-
-          <h2 ref={refs.potions} className="sec red">~Potions~</h2>
-          <div className="grid three">
-            {POTIONS.map((p) => {
-              const left = econ.potions?.[p.id];
+            <SectionTitle id="packs">PACKS</SectionTitle>
+            {PACKS.map((p) => {
+              const done = p.once && passes[`pack_${p.id}`];
               return (
-                <div key={p.id} className={`card potion ${p.theme}`}>
-                  <i className="lasts">{left ? <>Active <em>{mmss(left)}</em></> : <>Lasts <em>{POTION_MINUTES}m</em></>}</i>
-                  <PotionArt kind={p.id} />
-                  <b className="amount"><em>x{p.mult}</em> {p.label}</b>
-                  <div className="buy-row"><Gift onGift={() => act('gift')} /><Price cash={p.price} can={cash >= p.price} onBuy={() => act('buy', 'potion', p.id)} /></div>
+                <div key={p.id} className={`card pack ${p.theme}`}>
+                  <b className="c-title">{p.title}</b><small className="tag">{p.tag}</small>
+                  <div className="pack-row">
+                    <div className="pack-items">
+                      <span className="pi"><img src={petIcon(sample(p.pet.zone))} alt="" /><small>{p.pet.rarity} Country</small></span>
+                      <span className="pi"><I3 name="money:2" /><small>{p.boost.label} {p.boost.mins}m</small></span>
+                      <span className="pi"><I3 name="strength:3" /><small>+{short(p.strength)}</small></span>
+                    </div>
+                    <div className="pack-buy"><I3 name="gift" className="gift" /><Buy price={p.price} can={cash >= p.price} owned={done} onClick={() => act('buy', 'pack', p.id)} /></div>
+                  </div>
                 </div>
               );
             })}
-          </div>
 
-          <h2 className="sec gold">~Codes~</h2>
-          <div className="card codes">
-            <form onSubmit={(e) => { e.preventDefault(); act('redeem', code); setCode(''); }}>
-              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="ENTER CODE" maxLength={24} />
-              <button type="submit">REDEEM</button>
-            </form>
-            <p>New codes drop on X and Discord!</p>
+            <div className="card mult">
+              <I3 name="strength:2" className="side-art" />
+              <div><b className="c-title">STRENGTH MULTIPLIER</b><small className="c-sub">PERMANENT! Every bit of Strength you get is doubled</small></div>
+              <div className="mult-x">x2</div>
+              <Buy price={STRENGTH_MULT.price} can={cash >= STRENGTH_MULT.price} owned={passes.strength} onClick={() => act('buy', 'mult')} />
+            </div>
+
+            <SectionTitle id="passes">GAMEPASSES</SectionTitle>
+            <div className="grid2">
+              {PASSES.map((p) => (
+                <div key={p.id} className={`card pass ${p.theme}`}>
+                  <I3 name={PASS_ICON[p.id]} className="pass-art" />
+                  <b className="c-title">{p.title}</b>
+                  <small className="c-sub">{PASS_TEXT[p.id]}</small>
+                  <Buy price={p.price} can={cash >= p.price} owned={passes[p.id]} onClick={() => act('buy', 'pass', p.id)} />
+                </div>
+              ))}
+            </div>
+
+            <SectionTitle id="strength">STRENGTH</SectionTitle>
+            <div className="grid3">
+              {STRENGTH_PACKS.map((p) => (
+                <div key={p.id} className="card tile blue">
+                  <I3 name={`strength:${p.art}`} className="tile-art" />
+                  <b className="tile-amt">+{short(p.amount)} STRENGTH</b>
+                  <div className="tile-buy"><I3 name="gift" className="gift" /><Buy price={p.price} can={cash >= p.price} onClick={() => act('buy', 'strength', p.id)} /></div>
+                </div>
+              ))}
+            </div>
+
+            <SectionTitle id="money">MONEY</SectionTitle>
+            <div className="grid3">
+              {MONEY_PACKS.map((p) => (
+                <div key={p.id} className="card tile gold">
+                  <I3 name={`money:${p.art}`} className="tile-art" />
+                  <b className="tile-amt">+${short(p.amount)}</b>
+                  <div className="tile-buy"><I3 name="gift" className="gift" /><Buy strength={p.strength} can={strength >= p.strength} onClick={() => act('buy', 'money', p.id)} /></div>
+                </div>
+              ))}
+            </div>
+
+            <SectionTitle id="codes">CODES</SectionTitle>
+            <div className="card codes">
+              <I3 name="gift" className="codes-art" />
+              <div className="codes-main">
+                <b className="c-title">Know a secret code?</b>
+                <small className="c-sub">Type it in for free gifts!</small>
+                <form onSubmit={(e) => { e.preventDefault(); act('redeem', code); setCode(''); }}>
+                  <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Type code here" onKeyDown={(e) => e.stopPropagation()} />
+                  <button type="submit" className="v2-buy green">Redeem</button>
+                </form>
+                <small className="once">One use per player!</small>
+              </div>
+            </div>
           </div>
         </div>
+        <nav className="shop-tabs">
+          {[['packs', 'pin', 'PACKS'], ['passes', 'crown', 'PASSES'], ['strength', 'strength:1', 'STRENGTH'], ['money', 'money:1', 'MONEY']].map(([id, icon, label]) => (
+            <button type="button" key={id} className={`stab ${id} ${tab === id ? 'on' : ''}`} onClick={() => jump(id)}><I3 name={icon} /><b>{label}</b></button>
+          ))}
+        </nav>
       </div>
-      <nav className="shop-tabs">
-        {['passes', 'strength', 'money', 'potions'].map((k) => (
-          <button type="button" key={k} onClick={() => jump(k)}><TabIcon kind={k} /><span>{k[0].toUpperCase() + k.slice(1)}</span></button>
-        ))}
-      </nav>
     </div>
   );
 }
