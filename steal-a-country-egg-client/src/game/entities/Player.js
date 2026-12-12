@@ -47,7 +47,14 @@ export class LocalPlayer {
       const fall = this.deadT > 0.4 ? Math.min(1, (2.4 - this.deadT) / 0.3) : this.deadT / 0.4;
       this.avatar.root.rotation.x = -fall * Math.PI / 2;
       this.avatar.root.position.y = fall * 0.6;
-      this.body.vel.set(0, 0, 0);
+      // a knock (a bat) sends you flying: you sail on, slowing, and skid to a stop on the ground (it
+      // used to stop you dead on the spot, so being batted never threw you anywhere)
+      const drag = Math.exp(-dt * (this.body.grounded ? 6 : 0.8));
+      this.body.vel.x *= drag;
+      this.body.vel.z *= drag;
+      // tumbling through the air after an egg was knocked off your head
+      this.spinT = Math.max(0, (this.spinT || 0) - dt);
+      this.avatar.root.rotation.y = this.spinT > 0 ? this.avatar.root.rotation.y + dt * 22 * Math.min(1, this.spinT * 2) : 0;
       physics.step(this.body, dt);
       this.root.position.copy(this.body.pos);
       this.avatar.anim = 'idle';
@@ -55,6 +62,7 @@ export class LocalPlayer {
       return;
     }
     this.avatar.root.rotation.x = 0;
+    this.avatar.root.rotation.y = 0;
     this.avatar.root.position.y = 0;
     this.frozenT = Math.max(0, (this.frozenT || 0) - dt);
     const frozen = this.frozenT > 0;

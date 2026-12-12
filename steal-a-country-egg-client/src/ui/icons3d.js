@@ -6,7 +6,7 @@
 // bigger); trail:<c1>,<c2> (a trail's flag and runner in its colours).
 
 import * as THREE from 'three';
-import { renderIcon } from './iconRenderer.js';
+import { renderIcon, scheduleIcon } from './iconRenderer.js';
 import { buildBat, buildTrap } from '../game/entities/Weapons.js';
 import { buildBlockEgg } from '../game/entities/PlazaShops.js';
 import { makeEggMesh } from '../game/entities/EggSpawner.js';
@@ -346,9 +346,22 @@ function build(name) {
   }
 }
 
+// The picture for an icon: straight from the cache, or '' for a moment while it is drawn (queued, so
+// opening a panel never freezes the game - see scheduleIcon).
 export function icon3d(name) {
   if (cache.has(name)) return cache.get(name);
   if (typeof document === 'undefined') return '';
+  scheduleIcon('3d:' + name, () => drawIcon3d(name));
+  return '';
+}
+
+// draws an icon ahead of time, in a spare moment
+export function preloadIcon3d(name) {
+  if (!cache.has(name) && typeof document !== 'undefined') scheduleIcon('3d:' + name, () => drawIcon3d(name), false);
+}
+
+function drawIcon3d(name) {
+  if (cache.has(name)) return;
   if (!scene) setup();
   const obj = build(name);
   const voxel = name.startsWith('bat') || name.startsWith('goldbat') || name === 'trap' || name === 'kingegg' || name.startsWith('eggkind');
@@ -363,9 +376,7 @@ export function icon3d(name) {
   camera.lookAt(c);
   const url = renderIcon(scene, camera, SIZE);
   scene.remove(obj);
-  if (!url) return ''; // nothing came out (the browser dropped the context): drawn again next time
-  cache.set(name, url);
-  return url;
+  if (url) cache.set(name, url); // nothing came out (the browser dropped the context): drawn again when asked
 }
 
 // <Icon3D name="egg" /> for the UI

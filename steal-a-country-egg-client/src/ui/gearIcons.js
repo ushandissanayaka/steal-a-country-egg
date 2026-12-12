@@ -2,7 +2,7 @@
 // light from the front.
 
 import * as THREE from 'three';
-import { renderIcon } from './iconRenderer.js';
+import { renderIcon, scheduleIcon } from './iconRenderer.js';
 import { buildAuraFigure } from '../game/entities/Aura.js';
 
 const SIZE = 320;

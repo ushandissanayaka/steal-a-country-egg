@@ -2,7 +2,7 @@
 // front and a little to the side, the way the reference game's Index and Pets panel show them.
 
 import * as THREE from 'three';
-import { renderIcon } from './iconRenderer.js';
+import { renderIcon, scheduleIcon } from './iconRenderer.js';
 import { buildPet, PET_BY_NAME } from '../game/entities/Pets.js';
 
 const SIZE = 160;
@@ -18,10 +18,21 @@ function setup() {
   camera = new THREE.PerspectiveCamera(32, 1, 0.1, 200);
 }
 
+// straight from the cache, or '' for a moment while it is drawn (queued: never freezes the game)
 export function petIcon(name) {
   if (cache.has(name)) return cache.get(name);
+  if (!PET_BY_NAME[name]) return '';
+  scheduleIcon('pet:' + name, () => drawPet(name));
+  return '';
+}
+
+export function preloadPetIcon(name) {
+  if (!cache.has(name) && PET_BY_NAME[name]) scheduleIcon('pet:' + name, () => drawPet(name), false);
+}
+
+function drawPet(name) {
+  if (cache.has(name)) return;
   const pet = PET_BY_NAME[name];
-  if (!pet) return '';
   if (!scene) setup();
   const g = buildPet(pet);
   g.rotation.y = 0.6;
@@ -33,7 +44,5 @@ export function petIcon(name) {
   camera.lookAt(c);
   const url = renderIcon(scene, camera, SIZE);
   scene.remove(g);
-  if (!url) return ''; // nothing came out: drawn again next time
-  cache.set(name, url);
-  return url;
+  if (url) cache.set(name, url); // nothing came out: drawn again when asked
 }

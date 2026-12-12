@@ -25,6 +25,8 @@ import { DayNight } from './systems/DayNight.js';
 import { sound } from './systems/Sound.js';
 import { removeBootScreen } from '../ui/boot.js';
 import { LandingFx } from './entities/LandingFx.js';
+import { TrailFx } from './entities/Trail.js';
+import { warmIcons } from '../ui/iconWarm.js';
 
 const SUN_OFFSET = new THREE.Vector3(60, 110, 40);
 
@@ -59,6 +61,7 @@ export class Game {
     scene.fog = new THREE.Fog('#cfe9ff', 420, 1300);
     this.scene = scene;
     this.camera = new THREE.PerspectiveCamera(70, this.container.clientWidth / this.container.clientHeight, 0.5, 3000);
+    TrailFx.camera = this.camera;
 
     // bright, cheerful light: a strong sun from the south-east and a sky/grass fill
     const hemi = new THREE.HemisphereLight('#f2f8ff', '#b8e89a', 1.9);
@@ -179,6 +182,7 @@ export class Game {
     bloxity.adScreen('gameplay'); // no banners while playing (gameplay ads are off)
     bloxity.gameplayStart();
     this.ui.set({ phase: 'playing' });
+    setTimeout(warmIcons, 2500); // the UI's pictures, drawn in spare moments so panels open instantly
 
     this.clock = new THREE.Clock();
     this.running = true;
